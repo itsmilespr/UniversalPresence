@@ -233,10 +233,12 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
         if (StartedOver(previous, current))
         {
-            if (seeked)
+            // Arrastrar la barra hasta el principio no es una reproducción nueva, pero el
+            // reproductor también avisa de un «seek» cuando repite la canción al terminar:
+            // dar por hecho que todo seek era un arrastre dejaba el contador «×N» clavado
+            // en 1 (4148 seeks frente a una sola repetición en dos días de uso).
+            if (seeked && !FinishedBeforeRestart(previous))
             {
-                // Arrastrar la barra hasta el principio no es una reproducción nueva:
-                // el seek lo confirma SMTC y no debe inflar el contador «×N».
                 ClearRepeatCandidate();
                 return;
             }
@@ -308,6 +310,17 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
         // El reproductor dejó la pista al final (pausa o parada tras terminar): volver a
         // empezar sí es otra reproducción.
+        return previous.Duration > TimeSpan.Zero
+            && previous.Position >= previous.Duration - TimeSpan.FromSeconds(5);
+    }
+
+    /// <summary>
+    /// Indica si la pista ya había terminado (o estaba a punto) cuando volvió a empezar: en
+    /// ese caso el salto al principio es la repetición del propio reproductor y no un
+    /// arrastre de la barra hacia atrás.
+    /// </summary>
+    private static bool FinishedBeforeRestart(MediaSnapshot previous)
+    {
         return previous.Duration > TimeSpan.Zero
             && previous.Position >= previous.Duration - TimeSpan.FromSeconds(5);
     }

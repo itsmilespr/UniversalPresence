@@ -120,6 +120,11 @@ después de haber sonado de verdad:
 3. Se confirma en la lectura siguiente: la pista sigue sonando y la posición avanzó al ritmo
    real. Así no cuentan un arrastre de la barra ni un dato momentáneo en `0:00`.
 
+Un arrastre de la barra a mitad de canción no cuenta, pero el reproductor también avisa de un
+«seek» cuando repite la pista al terminar. Por eso el descarte por seek solo se aplica si la
+pista **no** había llegado al final (últimos 5 s): si estaba terminando, el salto al principio
+es la repetición y el contador sube. Antes se descartaban todos y el `×N` no aparecía nunca.
+
 La identidad de pista compara AUMID, título, artista, álbum y duración (±2 s), para no mezclar
 una versión de estudio con un directo. El contador es en memoria: se reinicia al cerrar la app.
 

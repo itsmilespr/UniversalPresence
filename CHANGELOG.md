@@ -4,6 +4,15 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.8.9] - 2026-11-28
+
+### Fixed
+- El contador de repeticiones («×2», «×3»…) no aparecía casi nunca: cuando el reproductor
+  repetía la canción al terminar, Windows avisaba de un salto de posición y el motor lo
+  tomaba por un arrastre de la barra hacia el principio, que a propósito no cuenta. Ahora ese
+  salto cuenta como repetición cuando la pista ya había llegado al final (últimos 5 s), y solo
+  se sigue descartando el arrastre de verdad a mitad de canción.
+
 ## [1.8.8] - 2026-11-26
 
 ### Fixed
