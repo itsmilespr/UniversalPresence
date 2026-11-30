@@ -372,6 +372,18 @@ public sealed class PlayerIdentityResolver
 
         var identity = ResolveCore(aumid);
 
+        // Gatefold (componente de foobar2000) se publica como "Gatefold.Player" o
+        // "Gatefold.Player.<id>". El sufijo ".Player" es técnico y poco estético, así
+        // que el nombre mostrado se normaliza a "Gatefold" en cualquier vía de
+        // resolución (registro, proceso o AUMID). Un override explícito del usuario
+        // tiene prioridad y no se toca.
+        if (identity.Source != "override"
+            && (aumid.Contains("gatefold", StringComparison.OrdinalIgnoreCase)
+                || identity.Name.Contains("gatefold", StringComparison.OrdinalIgnoreCase)))
+        {
+            identity = identity with { Name = "Gatefold" };
+        }
+
         lock (_gate)
         {
             var ttl = identity.Source is "appinfo" or "override" or "registry" ? AuthoritativeTtl : GuessedTtl;
@@ -810,6 +822,13 @@ public sealed class PlayerIdentityResolver
         if (!string.IsNullOrWhiteSpace(withoutInstance))
         {
             value = withoutInstance;
+        }
+
+        // Gatefold (componente de foobar2000) se publica como "Gatefold.Player"; el
+        // sufijo ".Player" es técnico y poco estético, así que se muestra solo "Gatefold".
+        if (value.Contains("gatefold", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Gatefold";
         }
 
         if (value.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) && value.Length > "Microsoft.".Length)

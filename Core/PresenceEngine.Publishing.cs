@@ -41,6 +41,8 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
     private CancellationTokenSource? _inflightPublish;
 
+    private volatile string? _inflightTrackKey;
+
     /// <summary>Última clave encolada (o enviada); el bucle compara la actividad contra ella.</summary>
     private volatile string? _desiredKey;
 
@@ -247,26 +249,37 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         }
 
         CancellationTokenSource? inflight;
+        string? inflightTrackKey;
 
         lock (_publishGate)
         {
             _pendingPublish = new PublishRequest(
                 activity, key, priority, DateTimeOffset.UtcNow, position, capturedAt, trackKey, textKey, settle);
             inflight = _inflightPublish;
+            inflightTrackKey = _inflightTrackKey;
         }
 
         _desiredKey = key;
 
-        // Si había un envío esperando hueco en el límite de Discord se abandona: ya hay una
-        // actividad más nueva. La cancelación solo afecta a la espera, nunca a una escritura
-        // a medias del pipe.
-        try
+        // Solo se abandona un envío en curso cuando la canción es distinta: un cambio de
+        // pista debe verse ya. Si la pista es la misma (portada, icono, reanclaje de barra)
+        // no se cancela la espera del hueco de Discord, porque cancelarla reiniciaba el
+        // reloj del límite (20 s) y la presencia se quedaba congelada hasta pausar y dar
+        // play. La actualización nueva queda en cola y se envía en cuanto se libere el
+        // hueco, sin perder el tiempo ya esperado.
+        var differentTrack = inflight is not null
+            && !string.Equals(inflightTrackKey, trackKey, StringComparison.Ordinal);
+
+        if (differentTrack)
         {
-            inflight?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // El publicador ya terminó ese envío.
+            try
+            {
+                inflight!.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // El publicador ya terminó ese envío.
+            }
         }
 
         _publishSignal.Set();
@@ -307,6 +320,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                 lock (_publishGate)
                 {
                     _inflightPublish = supersede;
+                    _inflightTrackKey = request.TrackKey;
                 }
 
                 var published = false;
@@ -322,6 +336,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     lock (_publishGate)
                     {
                         _inflightPublish = null;
+                        _inflightTrackKey = null;
 
                         if (ReferenceEquals(_pendingPublish, request))
                         {

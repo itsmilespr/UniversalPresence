@@ -4,6 +4,16 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.9.1] - 2026-11-30
+
+### Fixed
+- La presencia se quedaba congelada cuando llegaba una publicación nueva mientras la
+  anterior esperaba hueco en el límite de envíos de Discord: la espera se reiniciaba y
+  la canción no se actualizaba. Ahora solo se cancela el envío en curso si la canción es
+  distinta; si es la misma (portada, icono, barra, reanclaje) la espera no se reinicia.
+- El nombre del reproductor aparecía como «Gatefold.Player»; ahora se normaliza a
+  «Gatefold» en todas las vías de resolución, respetando los overrides del usuario.
+
 ## [1.9.0] - 2026-11-29
 
 ### Fixed
