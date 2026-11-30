@@ -4,6 +4,21 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.9.0] - 2026-11-29
+
+### Fixed
+- La presencia se quedaba con la canción anterior durante muchos segundos después de cambiar
+  de pista. Cada canción generaba 3–4 envíos casi seguidos (título, portada del catálogo,
+  portada del host propio e icono) y Discord solo acepta 5 cada 20 s, así que el siguiente
+  cambio tenía que esperar a que caducara uno de esos envíos: hay casos medidos de 11 s sin
+  actualizarse. Ahora la portada y el icono que llegan para una canción ya publicada se
+  agrupan en un solo envío y no gastan el cupo reservado al cambio de canción.
+- Si Discord dejaba de leer su pipe (cliente colgado, cerrando o actualizando), el envío podía
+  esperar indefinidamente y congelar la presencia hasta reiniciar la app. Cada envío tiene
+  ahora un límite de 3 s; al vencer se descarta la conexión y se reconecta sola.
+- Tras reiniciarse Discord, la reconexión podía tardar hasta 30 s. El reintento tiene un tope
+  de 10 s, así que la presencia vuelve enseguida.
+
 ## [1.8.9] - 2026-11-28
 
 ### Fixed

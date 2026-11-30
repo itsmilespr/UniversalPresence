@@ -29,7 +29,7 @@ Para instalar y usar la app, empieza por el [README](README.md).
 | `Media/SmtcMonitor.cs` | Cachea sesiones, sesión actual, metadatos, playback y timeline (eventos + TTL de 10 s/15 s/2 s) para no crear objetos WinRT cada segundo. La posición se proyecta desde `LastUpdated`, así que la barra sigue exacta. |
 | `Localization/PresenceText.cs` | Textos de la presencia en 18 idiomas (inglés por defecto): estado, álbum y botones. Se elige con `Language` en `config.json`. |
 | `Discord/DiscordIpcClient.cs` | Named pipe `discord-ipc-0..9`, handshake `{v:1, client_id}`, frames de 8 bytes (op + longitud), `PING`→`PONG`, `SET_ACTIVITY`. |
-| `Discord/DiscordPresenceService.cs` | Conexión perezosa, reconexión con backoff (1 s → 30 s), ventana de 5 actualizaciones / 20 s y limpieza de la actividad al salir. |
+| `Discord/DiscordPresenceService.cs` | Conexión perezosa, reconexión con backoff (1 s → 10 s), ventana de 5 actualizaciones / 20 s y limpieza de la actividad al salir. |
 | `Core/PresenceEngine.cs` | Ciclo de vida del motor y estado compartido: campos, arranque/parada y el bucle principal (`LoopAsync`), que lee la sesión, aplica portada/artista/icono y encola la actividad. Es el archivo por el que conviene empezar. |
 | `Core/PresenceEngine.Publishing.cs` | Cola de publicación (solo hay una actividad pendiente: la última gana), prioridades para no gastar el cupo de Discord, anclas de la barra y resincronización automática. |
 | `Core/PresenceEngine.Artwork.cs` | Portadas e iconos: subida al host público, caché y revalidación, búsqueda en catálogo, portada propia del usuario y cola de reintentos. |
@@ -134,8 +134,16 @@ Discord acepta unas **5 actualizaciones cada 20 s**.
 
 - El bucle encola la actividad en un **publicador con un solo hueco**: lo nuevo sustituye a lo
   pendiente. Si Discord está en su límite, el bucle sigue leyendo SMTC y la bandeja responde.
-- Una **ventana de asentamiento de 140 ms** agrupa ráfagas de saltos: solo se envía la última
+- Una **ventana de asentamiento de 30 ms** agrupa ráfagas de saltos: solo se envía la última
   canción, no una por pista.
+- Una portada o un icono que llegan **después** de publicar la canción son un cambio
+  cosmético de la misma pista: se agrupan con una ventana de **1,2 s** (una canción produce
+  varias URLs seguidas: catálogo, host propio, icono) y se envían con prioridad de progreso,
+  sin gastar el cupo que necesita el siguiente cambio de canción. Sin esto cada pista gastaba
+  3–4 de los 5 envíos y la siguiente podía esperar hasta 20 s.
+- Cada envío al pipe tiene un **límite de 3 s**. Si Discord deja de leerlo (cliente colgado,
+  cerrando o actualizando), la escritura se descarta, se cierra la conexión y se reconecta:
+  antes podía quedarse esperando para siempre y congelar la presencia hasta reiniciar.
 - Si llega una actividad nueva mientras otra espera hueco, la espera se cancela y no consume
   ninguna actualización. La escritura al pipe nunca se cancela a medias.
 - `MinUpdateIntervalMs` solo espacia los envíos que **no cambian lo que se ve** (latido y

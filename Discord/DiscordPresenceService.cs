@@ -31,6 +31,14 @@ public sealed class DiscordPresenceService : IAsyncDisposable
 
     private static readonly TimeSpan SendWindow = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// Tiempo máximo para escribir una actividad en el pipe. Si Discord deja de leer (su
+    /// cliente se cuelga, se está cerrando o actualizando), la escritura puede esperar para
+    /// siempre y el publicador entero se queda bloqueado: la presencia ya no cambia hasta
+    /// reiniciar la app. Al agotarse se descarta la conexión y se reconecta.
+    /// </summary>
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(3);
+
     private readonly AppOptions _options;
     private readonly Log _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -96,7 +104,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
 
                 try
                 {
-                    await _client.SetActivityAsync(null, cancellationToken).ConfigureAwait(false);
+                    await SendActivityAsync(null, cancellationToken).ConfigureAwait(false);
                     RecordSend();
                     return true;
                 }
@@ -140,7 +148,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
 
             try
             {
-                await _client!.SetActivityAsync(activity, cancellationToken).ConfigureAwait(false);
+                await SendActivityAsync(activity, cancellationToken).ConfigureAwait(false);
                 RecordSend();
                 return true;
             }
@@ -238,6 +246,26 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             TimeSpan.FromMilliseconds(Math.Max(1000, minUpdateIntervalMs))),
     };
 
+    /// <summary>
+    /// Escribe la actividad con un límite de tiempo. Un pipe que Discord no vacía no puede
+    /// dejar la presencia congelada para siempre: si vence, se trata como conexión rota.
+    /// </summary>
+    private async Task SendActivityAsync(DiscordActivity? activity, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SendTimeout);
+
+        try
+        {
+            await _client!.SetActivityAsync(activity, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"Discord no respondió en {SendTimeout.TotalSeconds:0} s al enviar la actividad.");
+        }
+    }
+
     private void RecordSend()
     {
         _lastSentAt = DateTimeOffset.UtcNow;
@@ -331,7 +359,9 @@ public sealed class DiscordPresenceService : IAsyncDisposable
         lock (_retryGate)
         {
             _nextAttemptAt = DateTimeOffset.UtcNow + _backoff;
-            _backoff = TimeSpan.FromSeconds(Math.Min(_backoff.TotalSeconds * 2, 30));
+            // Tope de 10 s: tras reiniciarse Discord la presencia vuelve enseguida en lugar
+            // de esperar hasta medio minuto con el estado de la canción anterior.
+            _backoff = TimeSpan.FromSeconds(Math.Min(_backoff.TotalSeconds * 2, 10));
         }
     }
 

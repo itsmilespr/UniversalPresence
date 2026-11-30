@@ -19,6 +19,14 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     private static readonly TimeSpan PublishSettleWindow = TimeSpan.FromMilliseconds(30);
 
     /// <summary>
+    /// Ventana de asentamiento para una portada o un icono que llegan después de publicar la
+    /// canción. Una misma pista produce varias URLs seguidas (catálogo, subida propia, icono)
+    /// en menos de un segundo; sin esta espera cada una gastaba un envío del límite de Discord
+    /// y el siguiente cambio de canción podía quedarse esperando hasta 20 s.
+    /// </summary>
+    private static readonly TimeSpan CosmeticSettleWindow = TimeSpan.FromMilliseconds(1200);
+
+    /// <summary>
     /// Margen que se espera a que Discord confirme una pista nueva antes de forzar un
     /// reenvío. Cubre el caso de un envío que se perdió (o se descartó) sin que el bucle
     /// se enterara: la canción que suena vuelve a publicarse sola.
@@ -51,6 +59,10 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     private volatile string? _publishedKey;
 
     private volatile string? _publishedTrackKey;
+
+    // Parte visible de la actividad SIN las imágenes (pista, texto y estado). Si solo cambian
+    // la portada o el icono, la actividad publicada sigue siendo la misma canción.
+    private volatile string? _publishedTextKey;
 
     private string? _unconfirmedKey;
 
@@ -153,6 +165,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         // provocaba un reenvío duplicado de la misma canción justo después de publicarla.
         _publishedKey = null;
         _publishedTrackKey = null;
+        _publishedTextKey = null;
         _publishedAtUnixMs = 0;
         _hasPublishAnchor = false;
         _unconfirmedKey = null;
@@ -224,7 +237,9 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         PublishPriority priority,
         TimeSpan position = default,
         DateTimeOffset capturedAt = default,
-        string trackKey = "")
+        string trackKey = "",
+        string textKey = "",
+        TimeSpan settle = default)
     {
         if (capturedAt == default)
         {
@@ -235,7 +250,8 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
         lock (_publishGate)
         {
-            _pendingPublish = new PublishRequest(activity, key, priority, DateTimeOffset.UtcNow, position, capturedAt, trackKey);
+            _pendingPublish = new PublishRequest(
+                activity, key, priority, DateTimeOffset.UtcNow, position, capturedAt, trackKey, textKey, settle);
             inflight = _inflightPublish;
         }
 
@@ -278,7 +294,8 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
                 // Ventana de asentamiento: al saltar canciones en rápida sucesión solo se
                 // envía la última, y las intermedias no consumen el límite de Discord.
-                var remaining = PublishSettleWindow - (DateTimeOffset.UtcNow - request.QueuedAt);
+                var settle = request.Settle > TimeSpan.Zero ? request.Settle : PublishSettleWindow;
+                var remaining = settle - (DateTimeOffset.UtcNow - request.QueuedAt);
                 if (remaining > TimeSpan.Zero)
                 {
                     await Task.Delay(remaining, cancellationToken).ConfigureAwait(false);
@@ -317,6 +334,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         if (published)
                         {
                             _publishedKey = request.Key;
+                            _publishedTextKey = request.Activity is null ? null : request.TextKey;
                         }
                     }
                 }
@@ -370,5 +388,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         DateTimeOffset QueuedAt,
         TimeSpan Position,
         DateTimeOffset CapturedAt,
-        string TrackKey);
+        string TrackKey,
+        string TextKey,
+        TimeSpan Settle);
 }

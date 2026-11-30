@@ -395,6 +395,15 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     private static string CoverKey(ArtworkInfo artwork) =>
         string.IsNullOrWhiteSpace(artwork.Hash) ? artwork.FileName : artwork.Hash;
 
+    /// <summary>
+    /// True mientras la portada de esta pista se está subiendo al host propio o buscando
+    /// en catálogo: la URL provisional cambiará en breve, así que no se publica todavía.
+    /// </summary>
+    private bool IsArtworkPending(MediaSnapshot? snapshot) =>
+        snapshot is not null
+        && (snapshot.Artwork is not null && _resolvingCovers.ContainsKey(CoverKey(snapshot.Artwork))
+            || _resolvingCovers.ContainsKey(ArtworkKey(snapshot)));
+
     /// <summary>Sube la carátula al host público en segundo plano y republica al terminar.</summary>
     private void StartCoverUpload(ArtworkInfo artwork, bool force = false)
     {

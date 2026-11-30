@@ -495,12 +495,29 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                             $"end {activity?.Timestamps?.End}.");
                     }
 
+                    // Parte visible de la actividad sin las imágenes (pista, textos y estado).
+                    var textKey = activity is null
+                        ? IdleKey
+                        : $"{snapshot!.ActivityKey}|{activity.Details}|{activity.State}";
+
                     // La portada y el icono forman parte de la clave: cuando su URL llega
                     // o se renueva es un cambio visible, no un simple ajuste de la barra.
                     var key = activity is null
                         ? IdleKey
-                        : $"{snapshot!.ActivityKey}|{activity.Details}|{activity.State}" +
-                          $"|{snapshot.PublicArtworkUrl}|{snapshot.ProgramIconUrl}";
+                        : $"{textKey}|{snapshot!.PublicArtworkUrl}|{snapshot.ProgramIconUrl}";
+
+                    // Portada o icono que llegan después de publicar la canción: es un cambio
+                    // visible de la MISMA pista. Se agrupa con la ventana cosmética para que
+                    // salga en un solo envío, pero no se espera a que termine de prepararse:
+                    // mientras la portada se está resolviendo se publica más abajo.
+                    var coverOnlyChange = activity is not null
+                        && !string.Equals(key, _publishedKey, StringComparison.Ordinal)
+                        && string.Equals(textKey, _publishedTextKey, StringComparison.Ordinal);
+
+                    // La portada aún se está subiendo o buscando: publicar ahora la URL
+                    // provisional de catálogo gastaría un envío que se sustituye en cuanto
+                    // llega la definitiva. Se espera a que la resolución termine.
+                    var artworkStillPending = coverOnlyChange && IsArtworkPending(snapshot);
 
                     // Resincronización automática: si esta pista no es la que Discord tiene
                     // confirmada, no hay nada en la cola y aun así no se ha publicado en
@@ -590,6 +607,11 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         || pausedAnchorDue
                         || (heartbeat && !string.Equals(_desiredKey, IdleKey, StringComparison.Ordinal));
 
+                    if (artworkStillPending)
+                    {
+                        shouldPublish = false;
+                    }
+
                     if (pausedAnchorDue)
                     {
                         _log.Debug(
@@ -600,12 +622,21 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     // Prioridad: el contenido visible (pista, portada, reproductor) puede
                     // usar todo el cupo de Discord; los reenvíos de solo-progreso reservan
                     // siempre un par de huecos para que el siguiente cambio de canción no
-                    // se quede esperando detrás de ellos.
-                    var priority = !string.Equals(key, _publishedKey, StringComparison.Ordinal)
-                        ? PublishPriority.Content
-                        : forceRepublish || driftResync || jumped
+                    // se quede esperando detrás de ellos. La portada es visible: si fuera
+                    // progreso esperaría detrás de esa reserva hasta 20 s.
+                    PublishPriority priority;
+                    if (!string.Equals(key, _publishedKey, StringComparison.Ordinal))
+                    {
+                        priority = PublishPriority.Content;
+                    }
+                    else
+                    {
+                        priority = forceRepublish || driftResync || jumped
                             ? PublishPriority.Progress
                             : PublishPriority.Background;
+                    }
+
+                    var settle = coverOnlyChange ? CosmeticSettleWindow : PublishSettleWindow;
 
                     if (shouldPublish)
                     {
@@ -618,7 +649,9 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                             priority,
                             snapshot?.Position ?? TimeSpan.Zero,
                             snapshot?.CapturedAt ?? DateTimeOffset.UtcNow,
-                            snapshot is null ? "" : TrackKey(snapshot));
+                            snapshot is null ? "" : TrackKey(snapshot),
+                            textKey,
+                            settle);
                     }
 
                     SetStatus(Describe(snapshot));
