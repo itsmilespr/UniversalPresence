@@ -81,7 +81,11 @@ public sealed class ArtworkLookupService
         string album,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
+        // Solo se consulta el catálogo cuando hay título y algo con lo que verificar el
+        // resultado (artista o álbum). Buscar solo por título acaba enseñando la portada
+        // de otra versión o atribuyendo la canción a un intérprete que no es.
+        if (string.IsNullOrWhiteSpace(title)
+            || (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(album)))
         {
             return null;
         }
@@ -149,7 +153,7 @@ public sealed class ArtworkLookupService
         // con portadas de 1000 px, mientras que Deezer tiene mucho catálogo urbano
         // latino que Apple publica tarde o no publica (p. ej. «Na' Nuevo», «MACDONALDS»).
         var itunes = SearchItunesAsync(title, artist, album, cancellationToken);
-        var deezer = SearchDeezerAsync(title, artist, cancellationToken);
+        var deezer = SearchDeezerAsync(title, artist, album, cancellationToken);
 
         var found = await Task.WhenAll(itunes, deezer).ConfigureAwait(false);
         var direct = found.FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
@@ -157,6 +161,13 @@ public sealed class ArtworkLookupService
         if (!string.IsNullOrWhiteSpace(direct))
         {
             return direct;
+        }
+
+        // MusicBrainz y Last.fm buscan por artista; sin él devolverían coincidencias de
+        // otro intérprete, así que solo se usan cuando está disponible.
+        if (string.IsNullOrWhiteSpace(artist))
+        {
+            return null;
         }
 
         // Segunda capa: catálogos de metadatos. Solo se consultan cuando las dos tiendas
@@ -478,6 +489,7 @@ public sealed class ArtworkLookupService
     private async Task<string?> SearchDeezerAsync(
         string title,
         string artist,
+        string album,
         CancellationToken cancellationToken)
     {
         try
@@ -488,7 +500,12 @@ public sealed class ArtworkLookupService
                 return null;
             }
 
-            var term = Uri.EscapeDataString($"{artist} {title}".Trim());
+            // Sin artista se busca por álbum + título: es la única combinación que permite
+            // verificar el resultado sin inventar un intérprete.
+            var term = Uri.EscapeDataString(
+                string.IsNullOrWhiteSpace(artist)
+                    ? $"{album} {title}".Trim()
+                    : $"{artist} {title}".Trim());
             var uri = $"https://api.deezer.com/search?q={term}&limit=10";
 
             using var response = await Http.GetAsync(uri, cancellationToken).ConfigureAwait(false);
@@ -514,27 +531,29 @@ public sealed class ArtworkLookupService
                 return null;
             }
 
+            string? bestCover = null;
+            var bestScore = int.MinValue;
+
             foreach (var item in results.EnumerateArray())
             {
                 var trackName = item.TryGetProperty("title", out var track) ? track.GetString() : null;
-
-                string? artistName = null;
-                if (item.TryGetProperty("artist", out var artistElement)
+                var artistName = item.TryGetProperty("artist", out var artistElement)
                     && artistElement.ValueKind == JsonValueKind.Object
-                    && artistElement.TryGetProperty("name", out var nameElement))
-                {
-                    artistName = nameElement.GetString();
-                }
+                    && artistElement.TryGetProperty("name", out var nameElement)
+                        ? nameElement.GetString()
+                        : null;
 
-                if (!TextMatch.Similar(trackName, title) || !TextMatch.Similar(artistName, artist))
-                {
-                    continue;
-                }
-
+                string? albumName = null;
                 string? cover = null;
+
                 if (item.TryGetProperty("album", out var albumElement)
                     && albumElement.ValueKind == JsonValueKind.Object)
                 {
+                    if (albumElement.TryGetProperty("title", out var albumTitle))
+                    {
+                        albumName = albumTitle.GetString();
+                    }
+
                     if (albumElement.TryGetProperty("cover_xl", out var xl) && xl.GetString() is { Length: > 0 } xlUrl)
                     {
                         cover = xlUrl;
@@ -550,8 +569,20 @@ public sealed class ArtworkLookupService
                     continue;
                 }
 
-                _log.Debug($"Portada pública encontrada (Deezer): {cover}");
-                return cover;
+                var score = ScoreCandidate(trackName, artistName, albumName, title, artist, album);
+                if (score is null || score <= bestScore)
+                {
+                    continue;
+                }
+
+                bestScore = score.Value;
+                bestCover = cover;
+            }
+
+            if (bestCover is not null)
+            {
+                _log.Debug($"Portada pública encontrada (Deezer): {bestCover}");
+                return bestCover;
             }
 
             _log.Debug($"Deezer no tiene portada para '{artist} - {title}'.");
@@ -597,15 +628,16 @@ public sealed class ArtworkLookupService
             return null;
         }
 
+        string? bestArtwork = null;
+        var bestScore = int.MinValue;
+
         foreach (var item in results.EnumerateArray())
         {
             var trackName = item.TryGetProperty("trackName", out var track) ? track.GetString() : null;
             var artistName = item.TryGetProperty("artistName", out var name) ? name.GetString() : null;
-
-            if (!TextMatch.Similar(trackName, title) || !TextMatch.Similar(artistName, artist))
-            {
-                continue;
-            }
+            var albumName = item.TryGetProperty("collectionName", out var collection)
+                ? collection.GetString()
+                : null;
 
             if (!item.TryGetProperty("artworkUrl100", out var artwork)
                 || artwork.GetString() is not { Length: > 0 } artworkUrl)
@@ -613,13 +645,101 @@ public sealed class ArtworkLookupService
                 continue;
             }
 
-            var highResolution = artworkUrl.Replace("100x100bb", "600x600bb", StringComparison.Ordinal);
-            _log.Debug($"Portada pública encontrada: {highResolution}");
-            return highResolution;
+            var score = ScoreCandidate(trackName, artistName, albumName, title, artist, album);
+            if (score is null || score <= bestScore)
+            {
+                continue;
+            }
+
+            bestScore = score.Value;
+            bestArtwork = artworkUrl.Replace("100x100bb", "600x600bb", StringComparison.Ordinal);
+        }
+
+        if (bestArtwork is not null)
+        {
+            _log.Debug($"Portada pública encontrada: {bestArtwork}");
+            return bestArtwork;
         }
 
         _log.Debug($"Sin portada pública para '{artist} - {title}'.");
         return null;
+    }
+
+    /// <summary>
+    /// Puntúa un resultado del catálogo contra la pista que reporta el reproductor.
+    /// Devuelve null cuando no es la misma canción (título poco parecido, o artista
+    /// distinto cuando se conoce). Cuanto mayor es el valor, mejor encaja: el título
+    /// exacto pesa más que una edición con sufijo, y el álbum desempata entre la versión
+    /// de estudio, el single y el directo.
+    /// </summary>
+    internal static int? ScoreCandidate(
+        string? candidateTitle,
+        string? candidateArtist,
+        string? candidateAlbum,
+        string title,
+        string artist,
+        string album)
+    {
+        if (!TextMatch.Similar(candidateTitle, title))
+        {
+            return null;
+        }
+
+        var score = string.Equals(
+            TextMatch.Normalize(candidateTitle),
+            TextMatch.Normalize(title),
+            StringComparison.Ordinal)
+            ? 40
+            : 20;
+
+        if (!string.IsNullOrWhiteSpace(artist))
+        {
+            if (!TextMatch.Similar(candidateArtist, artist))
+            {
+                return null;
+            }
+
+            score += string.Equals(
+                TextMatch.Normalize(candidateArtist),
+                TextMatch.Normalize(artist),
+                StringComparison.Ordinal)
+                ? 30
+                : 15;
+        }
+        else
+        {
+            // Sin artista, el álbum es la única verificación adicional posible: sin él
+            // no se acepta el resultado (evita poner la portada de otra canción).
+            if (string.IsNullOrWhiteSpace(album)
+                || string.IsNullOrWhiteSpace(candidateAlbum)
+                || !TextMatch.Similar(candidateAlbum, album))
+            {
+                return null;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(album) && !string.IsNullOrWhiteSpace(candidateAlbum))
+        {
+            if (string.Equals(
+                TextMatch.Normalize(candidateAlbum),
+                TextMatch.Normalize(album),
+                StringComparison.Ordinal))
+            {
+                score += 25;
+            }
+            else if (TextMatch.Similar(candidateAlbum, album))
+            {
+                score += 10;
+            }
+            else
+            {
+                // El reproductor a veces reporta el álbum completo y el catálogo el del
+                // single; se penaliza, pero no se descarta si título y artista coinciden.
+                score -= 15;
+            }
+        }
+
+        return score;
     }
 
     private void PauseDeezer()

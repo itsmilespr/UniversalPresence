@@ -79,6 +79,24 @@ public class TrackArtistLookupServiceTests
     }
 
     [Fact]
+    public async Task ResolvesDurationWhenThePlayerDoesNotReportIt()
+    {
+        using var http = new HttpClient(new StubHandler(
+            """{"data":[{"id":7,"title":"Goodbyes","duration":200,"artist":{"name":"Post Malone"}}]}""",
+            """{"contributors":[{"name":"Post Malone","role":"Main"}]}"""));
+
+        var service = new TrackArtistLookupService(null!, http);
+        var result = await service.ResolveInfoAsync(
+            "Goodbyes",
+            "Post Malone",
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(TimeSpan.FromSeconds(200), result!.Duration);
+        Assert.Null(result.ArtistDisplay);
+    }
+
+    [Fact]
     public async Task KeepsTheOriginalArtistWhenDeezerHasOnlyOne()
     {
         using var http = new HttpClient(new StubHandler(

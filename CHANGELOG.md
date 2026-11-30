@@ -4,6 +4,38 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.10.0] - 2026-11-30
+
+### Added
+- Detección universal en navegadores: «Artista - Canción (Official Video)» se separa en
+  artista y canción, se limpian los sufijos promocionales y los canales «…VEVO» o
+  «… - Topic» se reducen al nombre del artista. La portada del catálogo acierta aunque el
+  navegador solo publique el nombre del canal.
+- La duración que el reproductor no informa (0:00, habitual en algunas webs) se completa
+  con la del catálogo cuando la pista coincide, así la barra de progreso aparece.
+- Apps de podcasts: se detectan y se saltan los catálogos de música, que devolvían la
+  portada de una canción con el mismo nombre; se usa la imagen real del programa.
+- Más reproductores reconocidos por nombre (Clementine, Dopamine, Feishin, Finamp,
+  Fladder, Plexamp, Sonixd, Sonora, Salt Player, eSound, KuGou, QQ Music, IDAGIO…).
+
+### Changed
+- Las portadas de un host permanente (modo `SelfHosted` o Imgur) ya no se vuelven a subir
+  cada 60 h; solo se revalidan. Las de Litterbox siguen renovándose antes de sus 72 h.
+- Ritmo suave de actualizaciones: la barra y el latido no superan 2 envíos cada 5 s
+  (`SoftSendLimitPerFiveSeconds`), además del límite de Discord. El cambio de canción no
+  espera por este tope.
+- La búsqueda de portada puntúa todos los candidatos y usa el álbum para desempatar entre
+  estudio, single y directo; sin artista exige coincidencia de álbum y no busca solo por
+  título.
+- Dos sesiones del mismo reproductor se reducen a una (la que suena y, en empate, la más
+  reciente), evitando parpadeos y envíos duplicados.
+- Los campos de Discord se ajustan al mínimo de 2 caracteres, el recorte no parte emojis y
+  una URL de imagen demasiado larga se omite en lugar de enviarse mal formada.
+
+### Fixed
+- Una configuración ilegible se copia como `config.json.corrupt-<fecha>` antes de arrancar
+  con valores por defecto, en lugar de perderse.
+
 ## [1.9.1] - 2026-11-30
 
 ### Fixed

@@ -213,7 +213,7 @@ public sealed class SmtcMonitor : IDisposable
             }
         }
 
-        return result;
+        return DeduplicatePerPlayer(result);
     }
 
     /// <summary>
@@ -244,6 +244,43 @@ public sealed class SmtcMonitor : IDisposable
         }
 
         return score;
+    }
+
+    /// <summary>
+    /// Deja una sola sesión por reproductor: dos instancias del mismo jugador exponen dos
+    /// sesiones con el mismo AUMID y pueden alternar entre ellas, reenviando cambios que
+    /// nadie ve. Se conserva la que está reproduciendo y, en empate, la más reciente.
+    /// </summary>
+    internal static IReadOnlyList<MediaSnapshot> DeduplicatePerPlayer(IEnumerable<MediaSnapshot> sessions)
+    {
+        var byPlayer = new Dictionary<string, MediaSnapshot>(StringComparer.OrdinalIgnoreCase);
+        var withoutId = new List<MediaSnapshot>();
+
+        foreach (var snapshot in sessions)
+        {
+            if (string.IsNullOrWhiteSpace(snapshot.AppUserModelId))
+            {
+                withoutId.Add(snapshot);
+                continue;
+            }
+
+            if (!byPlayer.TryGetValue(snapshot.AppUserModelId, out var existing)
+                || CompareSessions(snapshot, existing) > 0)
+            {
+                byPlayer[snapshot.AppUserModelId] = snapshot;
+            }
+        }
+
+        var result = new List<MediaSnapshot>(byPlayer.Count + withoutId.Count);
+        result.AddRange(byPlayer.Values);
+        result.AddRange(withoutId);
+        return result;
+    }
+
+    private static int CompareSessions(MediaSnapshot left, MediaSnapshot right)
+    {
+        var score = Score(left).CompareTo(Score(right));
+        return score != 0 ? score : left.SourceUpdatedAt.CompareTo(right.SourceUpdatedAt);
     }
 
     /// <summary>
@@ -371,6 +408,7 @@ public sealed class SmtcMonitor : IDisposable
                 // que la búsqueda en catálogo (iTunes/Deezer) ponga la portada real.
                 var isBrowser = IsBrowserPlayer(aumid, identity);
                 var isTikTok = IsTikTokPlayer(aumid, identity);
+                var isPodcast = IsPodcastPlayer(aumid, identity.Name, identity.ExecutablePath);
 
                 var title = Clean(media?.Title);
                 var artist = Clean(media?.Artist);
@@ -386,6 +424,15 @@ public sealed class SmtcMonitor : IDisposable
                 if (artist.Length == 0)
                 {
                     artist = albumArtist;
+                }
+
+                // Los navegadores publican «Artista - Canción (Official Video)» y el nombre
+                // del canal como artista. Se normaliza aquí, antes de buscar la portada y de
+                // construir la actividad, para que el título y el artista salgan bien desde
+                // el primer envío.
+                if (isBrowser)
+                {
+                    (title, artist) = BrowserMetadataParser.Parse(title, artist, identity.Name);
                 }
 
                 if (status != PlaybackState.Playing && title.Length == 0 && artist.Length == 0 && album.Length == 0)
@@ -514,6 +561,8 @@ public sealed class SmtcMonitor : IDisposable
                     IsCurrentSession = aumid.Length > 0 && string.Equals(aumid, currentAumid, StringComparison.OrdinalIgnoreCase),
                     Artwork = artwork,
                     ArtworkDecision = artworkDecision,
+                    IsPodcast = isPodcast,
+                    IsBrowser = isBrowser,
                 };
             }
             catch (OperationCanceledException)
@@ -811,6 +860,26 @@ public sealed class SmtcMonitor : IDisposable
     /// TikTok no suele estar en los catálogos de música, así que su portada solo puede
     /// venir de la miniatura SMTC (el vídeo) y se confía en ella aunque sea pequeña.
     /// </summary>
+    private static readonly string[] PodcastPlayerTokens =
+    {
+        "pocket casts", "pocketcasts", "castbox", "podcast addict", "podcastaddict",
+        "antennapod", "antenna pod", "overcast", "podbean", "castro", "player fm",
+        "playerfm", "podimo", "castamatic", "downcast", "gpodder", "podcast",
+    };
+
+    /// <summary>
+    /// Apps de podcasts: sus episodios no están en los catálogos de música (buscar ahí
+    /// devolvería la portada de una canción con el mismo nombre) y su miniatura SMTC es la
+    /// imagen real del programa. Se detecta por AUMID, nombre o ejecutable.
+    /// </summary>
+    internal static bool IsPodcastPlayer(string aumid, string playerName, string? executablePath)
+    {
+        var haystack = $"{aumid} {playerName} {Path.GetFileNameWithoutExtension(executablePath ?? string.Empty)}"
+            .ToLowerInvariant();
+
+        return PodcastPlayerTokens.Any(token => haystack.Contains(token, StringComparison.Ordinal));
+    }
+
     private static bool IsTikTokPlayer(string aumid, PlayerIdentity identity)
     {
         var aumidLower = (aumid ?? string.Empty).ToLowerInvariant();

@@ -61,6 +61,18 @@ public sealed record MediaSnapshot
     /// <summary>How the cover was chosen: smtc, browser-ignored, browser-real, tiktok, none.</summary>
     public string ArtworkDecision { get; init; } = "unknown";
 
+    /// <summary>
+    /// True cuando la sesión viene de una app de podcasts. Esos episodios no están en los
+    /// catálogos de música, así que se usa la imagen del reproductor y no se busca portada.
+    /// </summary>
+    public bool IsPodcast { get; init; }
+
+    /// <summary>
+    /// True cuando la sesión viene de un navegador. Sus títulos y artistas se normalizan
+    /// («Artista - Canción (Official Video)») antes de buscar la portada.
+    /// </summary>
+    public bool IsBrowser { get; init; }
+
     /// <summary>Consecutive play count for this track (1 on first play, increments on repeat).</summary>
     public int PlayCount { get; init; } = 1;
 

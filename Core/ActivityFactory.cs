@@ -20,6 +20,9 @@ public sealed class ActivityFactory
 {
     private const int MaxFieldLength = 128;
 
+    // Discord rechaza la actividad entera si una URL de imagen supera este largo.
+    private const int MaxImageFieldLength = 256;
+
     // Botones de la actividad: quien ve el perfil puede descargar la app o entender qué es.
     private const string DownloadUrl =
         "https://github.com/itsmilespr/UniversalPresence/releases/latest";
@@ -150,9 +153,9 @@ public sealed class ActivityFactory
             Buttons = BuildButtons(text),
             Assets = new DiscordAssets
             {
-                LargeImage = largeImage,
+                LargeImage = ValidImage(largeImage),
                 LargeText = ClipNullable(largeText),
-                SmallImage = ResolveSmallImage(status, player, snapshot.PlayerExecutable, snapshot.ProgramIconUrl),
+                SmallImage = ValidImage(ResolveSmallImage(status, player, snapshot.PlayerExecutable, snapshot.ProgramIconUrl)),
                 SmallText = ClipNullable(smallText),
             },
         };
@@ -180,7 +183,7 @@ public sealed class ActivityFactory
     }
 
     private static string ClipLabel(string value) =>
-        value.Length <= 32 ? value : value[..32];
+        value.Length <= 32 ? value : value[..SafeLimit(value, 32)];
 
     /// <summary>
     /// Discord renders its own clock from an absolute start/end pair; there is no
@@ -367,6 +370,51 @@ public sealed class ActivityFactory
     private static string Clip(string value)
     {
         var trimmed = value.Trim();
-        return trimmed.Length <= MaxFieldLength ? trimmed : trimmed[..(MaxFieldLength - 1)] + "…";
+        if (trimmed.Length == 0)
+        {
+            return trimmed;
+        }
+
+        // Discord exige al menos 2 caracteres en details/state/large_text/small_text;
+        // un título de un solo carácter haría fallar el envío entero.
+        if (trimmed.Length == 1)
+        {
+            return trimmed + "\u00A0";
+        }
+
+        return trimmed.Length <= MaxFieldLength
+            ? trimmed
+            : trimmed[..SafeLimit(trimmed, MaxFieldLength - 1)] + "…";
+    }
+
+    /// <summary>
+    /// Límite de corte que no parte un par sustituto (emoji): cortar entre el high y el
+    /// low surrogate genera un string inválido y Discord rechaza la actividad.
+    /// </summary>
+    private static int SafeLimit(string value, int limit)
+    {
+        if (limit <= 0)
+        {
+            return 0;
+        }
+
+        return limit < value.Length && char.IsHighSurrogate(value[limit - 1])
+            ? limit - 1
+            : limit;
+    }
+
+    /// <summary>
+    /// Discord rechaza la actividad completa si una URL de imagen supera 256 caracteres;
+    /// truncarla la deja malformada. Es mejor publicar sin esa imagen que perder el cambio.
+    /// </summary>
+    private static string? ValidImage(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= MaxImageFieldLength ? trimmed : null;
     }
 }

@@ -20,8 +20,26 @@ public static class RemoteAssetPolicy
     public static readonly TimeSpan MaxReuseAge = TimeSpan.FromHours(60);
 
     /// <summary>
-    /// TTL de la entrada en disco. Es mayor que <see cref="MaxReuseAge"/> para que la URL
-    /// antigua siga disponible como último recurso mientras se sube la nueva.
+    /// TTL de la entrada en disco. Es largo para que una URL permanente (proxy propio o
+    /// Imgur) no se vuelva a subir cada pocos días. Las URLs de Litterbox caducan antes por
+    /// <see cref="MaxReuseAgeFor(string?)"/>, no por este TTL.
     /// </summary>
-    public static TimeSpan EntryTtl => HostLifetime + TimeSpan.FromHours(12);
+    public static TimeSpan EntryTtl => TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Litterbox borra el archivo a las 72 h. Imgur y los hosts propios (modo proxy) no
+    /// caducan, así que sus URLs no se renuevan por tiempo: solo si la revalidación
+    /// demuestra que el archivo ya no existe.
+    /// </summary>
+    public static bool IsExpiringHost(string? url) =>
+        url is not null
+        && url.Contains("litterbox.catbox.moe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Vida estimada de la URL según el host que la sirvió.</summary>
+    public static TimeSpan LifetimeFor(string? url) =>
+        IsExpiringHost(url) ? HostLifetime : TimeSpan.FromDays(365);
+
+    /// <summary>Edad máxima antes de subir otra imagen y empezar a usar la nueva.</summary>
+    public static TimeSpan MaxReuseAgeFor(string? url) =>
+        IsExpiringHost(url) ? MaxReuseAge : TimeSpan.FromDays(60);
 }

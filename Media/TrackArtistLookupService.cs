@@ -29,7 +29,7 @@ public sealed class TrackArtistLookupService
 
     private readonly Log? _log;
     private readonly HttpClient _http;
-    private readonly ConcurrentDictionary<string, string?> _cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TrackLookupResult> _cache = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;
 
@@ -39,7 +39,20 @@ public sealed class TrackArtistLookupService
         _http = http ?? Http;
     }
 
-    public async Task<string?> ResolveAsync(string title, string artist, CancellationToken cancellationToken)
+    /// <summary>Datos que puede aportar el catálogo: artistas acreditados y duración real.</summary>
+    public sealed record TrackLookupResult(string? ArtistDisplay, TimeSpan? Duration);
+
+    public async Task<string?> ResolveAsync(string title, string artist, CancellationToken cancellationToken) =>
+        (await ResolveInfoAsync(title, artist, cancellationToken).ConfigureAwait(false))?.ArtistDisplay;
+
+    /// <summary>
+    /// Busca la pista en Deezer y devuelve la lista completa de artistas y la duración.
+    /// Cualquiera de los dos puede ser null; la app aplica solo lo que aporta información.
+    /// </summary>
+    public async Task<TrackLookupResult?> ResolveInfoAsync(
+        string title,
+        string artist,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
         {
@@ -79,7 +92,9 @@ public sealed class TrackArtistLookupService
                 _cache.Clear();
             }
 
-            _cache[key] = result;
+            // Un «sin coincidencia» también se recuerda: evita repetir la consulta en cada
+            // vuelta del bucle mientras suena la misma pista.
+            _cache[key] = result ?? new TrackLookupResult(null, null);
             return result;
         }
         catch (OperationCanceledException)
@@ -89,8 +104,8 @@ public sealed class TrackArtistLookupService
         catch (Exception ex)
         {
             // Un fallo de red o un 5xx es temporal: no se cachea como «esta pista no tiene
-            // artistas», o el enriquecimiento quedaría desactivado hasta reiniciar.
-            _log?.Debug($"Búsqueda de artistas falló: {ex.Message}");
+            // artistas» ni «no tiene duración».
+            _log?.Debug($"Búsqueda de datos de la pista falló: {ex.Message}");
             return null;
         }
         finally
@@ -99,7 +114,7 @@ public sealed class TrackArtistLookupService
         }
     }
 
-    private async Task<string?> SearchAsync(string title, string artist, CancellationToken cancellationToken)
+    private async Task<TrackLookupResult?> SearchAsync(string title, string artist, CancellationToken cancellationToken)
     {
         var term = Uri.EscapeDataString($"{artist} {title}".Trim());
         var uri = $"https://api.deezer.com/search?q={term}&limit=10";
@@ -153,16 +168,29 @@ public sealed class TrackArtistLookupService
                 continue;
             }
 
+            TimeSpan? duration = item.TryGetProperty("duration", out var durationElement)
+                && durationElement.TryGetInt32(out var seconds)
+                && seconds > 0
+                    ? TimeSpan.FromSeconds(seconds)
+                    : null;
+
             if (!item.TryGetProperty("id", out var idElement) || !idElement.TryGetInt64(out var id))
             {
+                if (duration is not null)
+                {
+                    return new TrackLookupResult(null, duration);
+                }
+
                 continue;
             }
 
             var display = await ReadContributorsAsync(id, artist, cancellationToken).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(display))
+            if (!string.IsNullOrWhiteSpace(display) || duration is not null)
             {
-                _log?.Debug($"Artistas de la pista (Deezer) para «{title}»: {display}");
-                return display;
+                _log?.Debug(
+                    $"Datos de la pista (Deezer) para «{title}»: artistas «{display ?? "—"}», " +
+                    $"duración {(duration?.TotalSeconds is { } total ? $"{total:0} s" : "—")}.");
+                return new TrackLookupResult(display, duration);
             }
         }
 

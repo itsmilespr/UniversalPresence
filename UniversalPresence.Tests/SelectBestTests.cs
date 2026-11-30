@@ -66,4 +66,35 @@ public class SelectBestTests
     {
         Assert.Null(SmtcMonitor.SelectBest(Array.Empty<MediaSnapshot>()));
     }
+
+    [Fact]
+    public void DeduplicatesTwoSessionsOfTheSamePlayer()
+    {
+        var stale = Snap(PlaybackState.Playing, updated: DateTimeOffset.UtcNow.AddMinutes(-1))
+            with { AppUserModelId = "spotify", Title = "Old" };
+        var fresh = Snap(PlaybackState.Playing, updated: DateTimeOffset.UtcNow)
+            with { AppUserModelId = "spotify", Title = "New" };
+
+        var deduped = SmtcMonitor.DeduplicatePerPlayer(new[] { stale, fresh });
+
+        Assert.Single(deduped);
+        Assert.Equal("New", deduped[0].Title);
+    }
+
+    [Fact]
+    public void KeepsSessionsFromDifferentPlayers()
+    {
+        var first = Snap(PlaybackState.Playing) with { AppUserModelId = "a" };
+        var second = Snap(PlaybackState.Playing) with { AppUserModelId = "b" };
+
+        Assert.Equal(2, SmtcMonitor.DeduplicatePerPlayer(new[] { first, second }).Count);
+    }
+
+    [Fact]
+    public void DetectsPodcastAppsOnly()
+    {
+        Assert.True(SmtcMonitor.IsPodcastPlayer("PocketCasts", "Pocket Casts", null));
+        Assert.True(SmtcMonitor.IsPodcastPlayer("", "AntennaPod", "antennapod.exe"));
+        Assert.False(SmtcMonitor.IsPodcastPlayer("SpotifyAB.SpotifyMusic", "Spotify", "Spotify.exe"));
+    }
 }

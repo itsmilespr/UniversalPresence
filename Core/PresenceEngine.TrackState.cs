@@ -41,12 +41,19 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// </summary>
     private MediaSnapshot? ApplyArtistDisplay(MediaSnapshot? snapshot)
     {
-        if (snapshot is null || !snapshot.IsActive || !IsSpotify(snapshot))
+        if (snapshot is null || !snapshot.IsActive)
         {
             return snapshot;
         }
 
-        if (!string.IsNullOrWhiteSpace(snapshot.ArtistDisplay))
+        // Spotify omite a los invitados; los navegadores y algunos reproductores no
+        // informan de la duración. Deezer resuelve ambos datos en la misma consulta.
+        var wantsArtist = IsSpotify(snapshot) && string.IsNullOrWhiteSpace(snapshot.ArtistDisplay);
+        var wantsDuration = snapshot.Duration <= TimeSpan.Zero
+            && !string.IsNullOrWhiteSpace(snapshot.Title)
+            && !string.IsNullOrWhiteSpace(snapshot.Artist);
+
+        if (!wantsArtist && !wantsDuration)
         {
             return snapshot;
         }
@@ -54,14 +61,14 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         var key = TrackKey(snapshot);
         if (_artistDisplayCache.TryGetValue(key, out var cached))
         {
-            if (!string.IsNullOrWhiteSpace(cached.Display))
+            var enriched = ApplyTrackInfo(snapshot, cached);
+            if (enriched is not null)
             {
-                return snapshot with { ArtistDisplay = cached.Display };
+                return enriched;
             }
 
             // Una respuesta negativa se respeta un rato, pero no para siempre: un fallo
-            // puntual de Deezer no debe dejar la pista sin artistas invitados hasta
-            // reiniciar la aplicación.
+            // puntual de Deezer no debe dejar la pista sin datos hasta reiniciar.
             if (DateTimeOffset.UtcNow - cached.At < ArtistDisplayNegativeTtl)
             {
                 return snapshot;
@@ -78,12 +85,40 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         return snapshot;
     }
 
+    /// <summary>Aplica lo que la consulta aporte de verdad, o null si no cambia nada.</summary>
+    private MediaSnapshot? ApplyTrackInfo(MediaSnapshot snapshot, ArtistDisplayEntry entry)
+    {
+        var result = snapshot;
+        var changed = false;
+
+        if (IsSpotify(snapshot)
+            && string.IsNullOrWhiteSpace(snapshot.ArtistDisplay)
+            && !string.IsNullOrWhiteSpace(entry.Display))
+        {
+            result = result with { ArtistDisplay = entry.Display };
+            changed = true;
+        }
+
+        // La duración del catálogo solo rellena un hueco: nunca sustituye la que el
+        // reproductor ya informa (podría ser una edición distinta).
+        if (result.Duration <= TimeSpan.Zero
+            && entry.Duration is { } duration
+            && duration > TimeSpan.Zero)
+        {
+            result = result with { Duration = duration };
+            changed = true;
+            _log.Debug($"Duración completada desde Deezer para «{snapshot.Title}»: {duration.TotalSeconds:0} s.");
+        }
+
+        return changed ? result : null;
+    }
+
     private async Task ResolveArtistDisplayAsync(MediaSnapshot snapshot, string key)
     {
         try
         {
-            var display = await _artistLookup
-                .ResolveAsync(snapshot.Title, snapshot.Artist, _cts.Token)
+            var info = await _artistLookup
+                .ResolveInfoAsync(snapshot.Title, snapshot.Artist, _cts.Token)
                 .ConfigureAwait(false);
 
             if (_artistDisplayCache.Count >= 256)
@@ -91,17 +126,23 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                 _artistDisplayCache.Clear();
             }
 
-            _artistDisplayCache[key] = new ArtistDisplayEntry(display ?? "", DateTimeOffset.UtcNow);
+            var entry = new ArtistDisplayEntry(
+                info?.ArtistDisplay ?? "",
+                info?.Duration,
+                DateTimeOffset.UtcNow);
 
-            if (string.IsNullOrWhiteSpace(display))
+            _artistDisplayCache[key] = entry;
+
+            if (info is null)
             {
                 return;
             }
 
             // Si mientras tanto empezó otra canción, el resultado se guarda para esa
             // pista pero no se republica la que ya no suena.
-            if (_lastSnapshot is not null
-                && string.Equals(TrackKey(_lastSnapshot), key, StringComparison.Ordinal))
+            if (_lastSnapshot is { } current
+                && string.Equals(TrackKey(current), key, StringComparison.Ordinal)
+                && ApplyTrackInfo(current, entry) is not null)
             {
                 Interlocked.Exchange(ref _forceRepublish, 1);
                 _signal.Set();
@@ -113,7 +154,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         }
         catch (Exception ex)
         {
-            _log.Debug($"No se pudieron completar los artistas de la pista: {ex.Message}");
+            _log.Debug($"No se pudieron completar los datos de la pista: {ex.Message}");
         }
         finally
         {
@@ -346,5 +387,5 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _repeatCandidatePosition = TimeSpan.Zero;
     }
 
-    private sealed record ArtistDisplayEntry(string Display, DateTimeOffset At);
+    private sealed record ArtistDisplayEntry(string Display, TimeSpan? Duration, DateTimeOffset At);
 }

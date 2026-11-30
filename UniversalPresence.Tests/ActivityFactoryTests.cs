@@ -33,6 +33,31 @@ public class ActivityFactoryTests
     }
 
     [Fact]
+    public void PadsOneCharacterFieldsForDiscord()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+
+        var activity = factory.Create(Track() with { Title = "A", Artist = "B" });
+
+        Assert.Equal(2, activity?.Details?.Length);
+        Assert.Equal(2, activity?.State?.Length);
+    }
+
+    [Fact]
+    public void TruncationDoesNotSplitSurrogatePairs()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+        var title = new string('a', 126) + "😀" + "bbb";
+
+        var activity = factory.Create(Track() with { Title = title });
+        var details = activity?.Details;
+
+        Assert.NotNull(details);
+        Assert.True(details!.Length <= 128);
+        Assert.False(char.IsHighSurrogate(details[^2]) || char.IsLowSurrogate(details[^2]));
+    }
+
+    [Fact]
     public void CoverOverrideWinsOverTheExtractedExternalUrl()
     {
         var options = new AppOptions { Language = "en" };

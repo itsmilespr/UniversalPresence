@@ -93,14 +93,14 @@ public sealed class ArtworkUploadService
         }
 
         // Más vieja que la vida real del archivo: ya no se puede publicar.
-        if (age >= RemoteAssetPolicy.HostLifetime)
+        if (age >= RemoteAssetPolicy.LifetimeFor(url))
         {
             _log.Debug($"La URL de la carátula tiene {age.TotalHours:0} h y ya caducó; se sube otra.");
             return new CachedCover(null, age, NeedsRevalidation: false, NeedsRefresh: true);
         }
 
         // Queda poco margen: se sigue mostrando la actual mientras se sube una nueva.
-        if (age >= RemoteAssetPolicy.MaxReuseAge)
+        if (age >= RemoteAssetPolicy.MaxReuseAgeFor(url))
         {
             return new CachedCover(url, age, NeedsRevalidation: false, NeedsRefresh: true);
         }
@@ -154,9 +154,14 @@ public sealed class ArtworkUploadService
         var key = KeyFor(artwork);
         var previous = _cache.Get(key);
 
-        if (!force && !string.IsNullOrWhiteSpace(previous))
+        // Solo se reutiliza mientras la URL siga siendo válida para SU host: una de
+        // Litterbox no se publica pasadas 60 h; una del proxy permanente sí.
+        if (!force
+            && _cache.TryGet(key, out var reusableUrl, out var reusableAge)
+            && !string.IsNullOrWhiteSpace(reusableUrl)
+            && reusableAge < RemoteAssetPolicy.MaxReuseAgeFor(reusableUrl))
         {
-            return previous;
+            return reusableUrl;
         }
 
         // Un fallo reciente (entrada con valor nulo) se respeta. Sin esto, una portada
@@ -188,13 +193,12 @@ public sealed class ArtworkUploadService
 
         try
         {
-            if (!force)
+            if (!force
+                && _cache.TryGet(key, out var cachedUrl, out var cachedAge)
+                && !string.IsNullOrWhiteSpace(cachedUrl)
+                && cachedAge < RemoteAssetPolicy.MaxReuseAgeFor(cachedUrl))
             {
-                var cached = _cache.Get(key);
-                if (!string.IsNullOrWhiteSpace(cached))
-                {
-                    return cached;
-                }
+                return cachedUrl;
             }
 
             var payload = await PreparePayloadAsync(artwork, cancellationToken).ConfigureAwait(false);

@@ -428,6 +428,14 @@ public sealed class PlayerIdentityResolver
             return new PlayerIdentity(processName!, aumid, executablePath, "process");
         }
 
+        // Última red de seguridad cosmética: un AUMID opaco de un reproductor conocido
+        // (packaged app, instalador que no registra DisplayName) se muestra con su nombre
+        // comercial en lugar del identificador crudo.
+        if (KnownPlayerName(aumid) is { Length: > 0 } knownName)
+        {
+            return new PlayerIdentity(knownName, aumid, null, "known");
+        }
+
         return new PlayerIdentity(Prettify(aumid, text.Player), aumid, null, "aumid");
     }
 
@@ -797,6 +805,99 @@ public sealed class PlayerIdentityResolver
             .Where(value => value.Length >= 3)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    /// <summary>
+    /// Nombres comerciales de reproductores conocidos. Solo se usan cuando Windows no tiene
+    /// registrado el AUMID y no se encontró el proceso: nunca filtran una sesión.
+    /// </summary>
+    private static readonly (string Token, string Name)[] KnownPlayers = BuildKnownPlayers();
+
+    /// <summary>
+    /// Tokens ordenados de más largo a más corto para que «sonora» gane a «nora» y
+    /// «plexamp» a «plex»: el primero que coincide es el nombre correcto.
+    /// </summary>
+    private static (string Token, string Name)[] BuildKnownPlayers()
+    {
+        var entries = new (string Token, string Name)[]
+        {
+            ("audiobookplayer", "AudioBook Player"),
+            ("abplayer", "AudioBook Player"),
+            ("amazonmusic", "Amazon Music"),
+            ("amazon music", "Amazon Music"),
+            ("applemusic", "Apple Music"),
+            ("apple music", "Apple Music"),
+            ("youtubemusic", "YouTube Music"),
+            ("youtube music", "YouTube Music"),
+            ("audirvana", "Audirvana"),
+            ("mediamonkey", "MediaMonkey"),
+            ("musicbee", "MusicBee"),
+            ("foobar2000", "foobar2000"),
+            ("jetaudio", "JetAudio"),
+            ("potplayer", "PotPlayer"),
+            ("siriusxm", "SiriusXM"),
+            ("fluentcast", "FluentCast"),
+            ("airserver", "AirServer"),
+            ("shairport", "ShairportQt"),
+            ("clementine", "Clementine"),
+            ("dopamine", "Dopamine"),
+            ("navidrome", "Navidrome"),
+            ("silphium", "Silphium"),
+            ("musicloud", "Musicloud"),
+            ("panedora", "Panedora"),
+            ("pandora", "Pandora"),
+            ("feishin", "Feishin"),
+            ("jellium", "Jellium"),
+            ("fladder", "Fladder"),
+            ("finamp", "Finamp"),
+            ("murglar", "Murglar"),
+            ("namida", "Namida"),
+            ("sonixd", "Sonixd"),
+            ("sonora", "Sonora"),
+            ("salt player", "Salt Player"),
+            ("saltplayer", "Salt Player"),
+            ("ampcast", "ampcast"),
+            ("esound", "eSound"),
+            ("musbox", "Musbox"),
+            ("kugou", "KuGou"),
+            ("qqmusic", "QQ Music"),
+            ("idagio", "IDAGIO"),
+            ("spotify", "Spotify"),
+            ("spotube", "Spotube"),
+            ("itunes", "iTunes"),
+            ("tidal", "TIDAL"),
+            ("deezer", "Deezer"),
+            ("aimp", "AIMP"),
+            ("winamp", "Winamp"),
+            ("zunemusic", "Groove Music"),
+            ("groove", "Groove Music"),
+            ("roon", "Roon"),
+            ("cider", "Cider"),
+            ("ncspot", "ncspot"),
+            ("lyra", "Lyra"),
+            ("nora", "Nora"),
+            ("octo", "Octo"),
+            ("plexamp", "Plexamp"),
+            ("plex", "Plex"),
+            ("vlc", "VLC"),
+            ("melon", "Melon"),
+        };
+
+        Array.Sort(entries, (left, right) => right.Token.Length.CompareTo(left.Token.Length));
+        return entries;
+    }
+
+    private static string? KnownPlayerName(string aumid)
+    {
+        foreach (var (token, name) in KnownPlayers)
+        {
+            if (aumid.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return name;
+            }
+        }
+
+        return null;
     }
 
     private static string Prettify(string aumid, string fallback)

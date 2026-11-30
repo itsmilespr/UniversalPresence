@@ -178,6 +178,15 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             return snapshot;
         }
 
+        if (snapshot.IsPodcast)
+        {
+            // Un episodio no está en los catálogos de música: buscar por título enseñaría
+            // la portada de una canción con el mismo nombre. Se queda la del reproductor.
+            _lastLookupKey = null;
+            _lastLookupUrl = null;
+            return snapshot;
+        }
+
         var key = $"{snapshot.Title}|{snapshot.Artist}|{snapshot.Album}";
 
         if (string.Equals(key, _lastLookupKey, StringComparison.Ordinal))

@@ -32,6 +32,12 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     private static readonly TimeSpan SendWindow = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// Ventana del ritmo suave. Además del límite duro de Discord, la app evita gastar el
+    /// cupo en microajustes: la barra y el latido salen como mucho dos veces cada 5 s.
+    /// </summary>
+    private static readonly TimeSpan SoftSendWindow = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Tiempo máximo para escribir una actividad en el pipe. Si Discord deja de leer (su
     /// cliente se cuelga, se está cerrando o actualizando), la escritura puede esperar para
     /// siempre y el publicador entero se queda bloqueado: la presencia ya no cambia hasta
@@ -44,6 +50,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _retryGate = new();
     private readonly Queue<DateTimeOffset> _recentSends = new();
+    private readonly Queue<DateTimeOffset> _recentSendsSoft = new();
 
     private DiscordIpcClient? _client;
     private DateTimeOffset _lastSentAt = DateTimeOffset.MinValue;
@@ -186,10 +193,11 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     private async Task WaitForSendSlotAsync(PublishPriority priority, CancellationToken cancellationToken)
     {
         var policy = PolicyFor(priority, _options.MinUpdateIntervalMs);
+        var softLimit = Math.Clamp(_options.SoftSendLimitPerFiveSeconds, 0, MaxSendsPerWindow);
 
         while (true)
         {
-            TimeSpan wait;
+            TimeSpan wait = TimeSpan.Zero;
 
             lock (_recentSends)
             {
@@ -200,19 +208,31 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                     _recentSends.Dequeue();
                 }
 
+                while (_recentSendsSoft.Count > 0 && now - _recentSendsSoft.Peek() >= SoftSendWindow)
+                {
+                    _recentSendsSoft.Dequeue();
+                }
+
                 if (_recentSends.Count >= policy.Limit)
                 {
                     wait = _recentSends.Peek() + SendWindow - now;
                 }
-                else if (policy.Gap > TimeSpan.Zero
+
+                if (policy.Gap > TimeSpan.Zero
                     && _lastSentAt != DateTimeOffset.MinValue
                     && now - _lastSentAt < policy.Gap)
                 {
-                    wait = policy.Gap - (now - _lastSentAt);
+                    wait = Later(wait, policy.Gap - (now - _lastSentAt));
                 }
-                else
+
+                // El contenido visible (pista, portada, reproductor) no espera por el ritmo
+                // suave: un cambio de canción debe salir ya. La barra y el latido sí, para
+                // no gastar el cupo de Discord en microajustes.
+                if (priority != PublishPriority.Content
+                    && softLimit > 0
+                    && _recentSendsSoft.Count >= softLimit)
                 {
-                    wait = TimeSpan.Zero;
+                    wait = Later(wait, _recentSendsSoft.Peek() + SoftSendWindow - now);
                 }
             }
 
@@ -224,6 +244,8 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static TimeSpan Later(TimeSpan left, TimeSpan right) => left >= right ? left : right;
 
     /// <summary>Huecos de la ventana de Discord y separación mínima para un tipo de envío.</summary>
     internal readonly record struct SendPolicy(int Limit, TimeSpan Gap);
@@ -273,6 +295,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
         lock (_recentSends)
         {
             _recentSends.Enqueue(_lastSentAt);
+            _recentSendsSoft.Enqueue(_lastSentAt);
         }
     }
 

@@ -79,6 +79,13 @@ public sealed class AppOptions
     /// </summary>
     public int MinUpdateIntervalMs { get; set; } = 4000;
 
+    /// <summary>
+    /// Ritmo suave adicional al límite de Discord: como mucho esta cantidad de
+    /// actualizaciones no visibles (barra y latido) cada 5 s. El contenido visible (pista,
+    /// portada, reproductor) no espera por este tope. 0 lo desactiva.
+    /// </summary>
+    public int SoftSendLimitPerFiveSeconds { get; set; } = 2;
+
     /// <summary>Re-publish the current activity periodically (keeps the IPC connection warm). 0 disables it.</summary>
     public int HeartbeatSeconds { get; set; } = 60;
 
@@ -442,12 +449,14 @@ public sealed class AppOptions
                 }
                 else
                 {
+                    TryBackupCorruptConfig(path);
                     Console.Error.WriteLine($"Could not read the configuration ({path}): {ex.Message}. Using defaults.");
                     options = new AppOptions();
                 }
             }
             catch
             {
+                TryBackupCorruptConfig(path);
                 Console.Error.WriteLine($"Could not read the configuration ({path}): {ex.Message}. Using defaults.");
                 options = new AppOptions();
             }
@@ -533,6 +542,7 @@ public sealed class AppOptions
         PollIntervalMs = Math.Clamp(PollIntervalMs, 250, 60_000);
         ResyncEverySeconds = Math.Clamp(ResyncEverySeconds, 0, 300);
         MinUpdateIntervalMs = Math.Clamp(MinUpdateIntervalMs, 1_000, 60_000);
+        SoftSendLimitPerFiveSeconds = Math.Clamp(SoftSendLimitPerFiveSeconds, 0, 5);
         HeartbeatSeconds = Math.Clamp(HeartbeatSeconds, 0, 3_600);
         PauseRefreshSeconds = Math.Clamp(PauseRefreshSeconds, 0, 120);
         IdleSeconds = Math.Clamp(IdleSeconds, 30, 86_400);
@@ -776,6 +786,33 @@ public sealed class AppOptions
         return null;
     }
 
+    /// <summary>
+    /// Una configuración ilegible no debe perderse: se copia aparte antes de arrancar con los
+    /// valores por defecto, así el usuario puede recuperar sus ajustes o enviarlos.
+    /// </summary>
+    private static void TryBackupCorruptConfig(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var stamp = DateTimeOffset.UtcNow.ToString(
+                "yyyyMMdd-HHmmss",
+                System.Globalization.CultureInfo.InvariantCulture);
+            var backup = $"{path}.corrupt-{stamp}";
+            File.Copy(path, backup, overwrite: true);
+            Console.Error.WriteLine($"Corrupt configuration backed up to {backup}.");
+        }
+        catch
+        {
+            // Si ni siquiera se puede copiar, arrancar con valores por defecto sigue siendo
+            // mejor que no arrancar.
+        }
+    }
+
     /// <summary>Persists the current values; throws so the UI can report a failure.</summary>
     public string Save()
     {
@@ -912,9 +949,12 @@ public sealed class ArtworkOptions
     public string ExternalUrlBase { get; set; } = "";
 
     /// <summary>
-    /// None | Imgur | Catbox (default). Uploads the extracted SMTC cover to a public image host
-    /// and uses the returned https URL, because Discord cannot fetch a local file.
-    /// Catbox needs no API key and works out of the box.
+    /// None | Imgur | Catbox (default) | SelfHosted. Uploads the extracted SMTC cover to a
+    /// public image host and uses the returned https URL, because Discord cannot fetch a
+    /// local file. Catbox needs no API key and works out of the box. SelfHosted is the
+    /// permanent proxy mode: it posts the image to <see cref="UploadUrl"/> with the token in
+    /// <see cref="UploadApiKey"/> and uses the URL that host returns, which does not expire
+    /// (unlike Litterbox's 72 h), so covers are not uploaded again every few days.
     /// </summary>
     public string UploadMode { get; set; } = "Catbox";
 

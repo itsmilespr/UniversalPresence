@@ -74,13 +74,13 @@ public sealed class ProgramIconAssetService
 
             var age = now - entry.CreatedAt;
 
-            if (age < RemoteAssetPolicy.HostLifetime)
+            if (age < RemoteAssetPolicy.LifetimeFor(entry.Url))
             {
                 var retryBlocked = _retryAfter.TryGetValue(key, out var retryAt) && retryAt > now;
 
                 if (!retryBlocked)
                 {
-                    if (age >= RemoteAssetPolicy.MaxReuseAge)
+                    if (age >= RemoteAssetPolicy.MaxReuseAgeFor(entry.Url))
                     {
                         // Sigue siendo válida unas horas, pero se prepara otra sin dejar de
                         // mostrarla: si la subida falla, la vieja sigue en pie.
@@ -223,7 +223,7 @@ public sealed class ProgramIconAssetService
         var now = DateTimeOffset.UtcNow;
         _retryAfter[key] = now + NegativeTtl;
 
-        if (previous.Url is { Length: > 0 } && previous.CreatedAt + RemoteAssetPolicy.HostLifetime > now)
+        if (previous.Url is { Length: > 0 } && previous.CreatedAt + RemoteAssetPolicy.LifetimeFor(previous.Url) > now)
         {
             _log.Debug($"Se mantiene el icono anterior de «{key}»: {reason}.");
             _entries[key] = previous;
