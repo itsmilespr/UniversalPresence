@@ -12,11 +12,13 @@ The full release history (including binaries and SHA-256) lives on the
 - «Descargar actualizaciones automáticamente» (activado por defecto). Al desmarcarlo la app
   solo avisa de la versión nueva y descarga cuando se pulsa el elemento del menú, útil con
   conexión de datos limitados.
-- La actualización descargada se comprueba también con la firma Authenticode: el SHA-256
-  demuestra que coincide con lo publicado, la firma demuestra quién lo publicó. Una firma
-  presente pero inválida se descarta siempre, y `RequireSignedUpdates` permite exigir además
-  que esté firmada. El flujo de release firma el `.exe` en cuanto exista el certificado en
-  los Secrets del repositorio.
+- La actualización descargada se comprueba también con la firma Authenticode: además del
+  SHA-256, se exige que el `.exe` lleve un certificado de firma de código que encadene a una
+  CA de confianza, y se descarta si esa cadena no valida. El SHA-256 sigue siendo lo que
+  demuestra que la descarga coincide con lo publicado; la comprobación del certificado añade
+  el emisor, no el contenido (verificarlo exige `WinVerifyTrust`). `RequireSignedUpdates`
+  permite exigir que esté firmada. El flujo de release firma el `.exe` en cuanto exista el
+  certificado en los Secrets del repositorio.
 
 ### Changed
 - El ejecutable de un solo archivo se comprime: la descarga pasa de ~163 MB a la mitad, lo

@@ -83,13 +83,17 @@ export default {
       });
 
       try {
-        const listed = await env.FILES.list({ prefix: "covers/", limit: 1000 });
+        // Las claves se guardan sin prefijo (`<uuid>.png`), así que listar por "covers/"
+        // no encontraba nunca nada y la purga no borraba jamás: el bucket crecía sin fin.
+        // Se lista el bucket completo y se conservan los 1000 objetos más recientes.
+        const listed = await env.FILES.list({ limit: 1000 });
         if (listed.objects.length >= 1000) {
           const oldest = listed.objects
             .slice()
             .sort((a, b) => (a.uploaded?.getTime?.() ?? 0) - (b.uploaded?.getTime?.() ?? 0))
             .slice(0, 100);
           await Promise.all(oldest.map((o) => env.FILES.delete(o.key)));
+          console.log(`Purgadas ${oldest.length} portada(s) antiguas; quedan ${listed.objects.length - oldest.length}.`);
         }
       } catch {}
 

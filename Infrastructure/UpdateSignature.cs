@@ -17,7 +17,7 @@ internal static class UpdateSignature
         /// <summary>Lleva firma y la cadena de confianza es válida.</summary>
         Valid,
 
-        /// <summary>Lleva firma, pero está rota o el certificado no es de confianza.</summary>
+        /// <summary>Lleva firma, pero el certificado no encadena a una CA de confianza.</summary>
         Invalid,
     }
 

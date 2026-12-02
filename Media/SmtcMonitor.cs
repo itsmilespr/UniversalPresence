@@ -35,6 +35,15 @@ public sealed class SmtcMonitor : IDisposable
     private static readonly TimeSpan StreamMetadataTtl = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PlaybackTtl = TimeSpan.FromSeconds(2);
 
+    /// <summary>ERROR_NOT_READY: el servidor SMTC del reproductor está vivo pero no listo.</summary>
+    private const int ErrorNotReady = unchecked((int)0x80070015);
+
+    /// <summary>Respiro antes de volver a leer una sesión que contestó ERROR_NOT_READY.</summary>
+    private static readonly TimeSpan UnreadableRest = TimeSpan.FromSeconds(5);
+
+    /// <summary>Hueco de una vuelta para decidir si la miniatura de un navegador es carátula.</summary>
+    private static readonly TimeSpan BrowserCoverCheckWindow = TimeSpan.FromMilliseconds(150);
+
     private readonly object _watchGate = new();
     private readonly object _metadataGate = new();
     private readonly Dictionary<string, GlobalSystemMediaTransportControlsSession> _watched =
@@ -43,6 +52,14 @@ public sealed class SmtcMonitor : IDisposable
     private readonly Dictionary<string, PlaybackCache> _playback = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TimelineCache> _timelines = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, bool> _coverDecisionCache = new(StringComparer.Ordinal);
+
+    // Comprobaciones de carátula de navegador en curso. Si una no termina dentro del hueco
+    // de esta vuelta, la siguiente reutiliza la misma tarea en lugar de abrir otra.
+    private readonly Dictionary<string, Task<bool>> _coverChecks = new(StringComparer.Ordinal);
+
+    // Sesiones que contestaron ERROR_NOT_READY. Se saltan unos segundos en lugar de
+    // reintentarlas en cada sondeo: dos excepciones y 60 ms de espera por vuelta.
+    private readonly Dictionary<string, DateTimeOffset> _restingSessions = new(StringComparer.OrdinalIgnoreCase);
 
     // Una sesión ignorada se sigue leyendo en cada vuelta (hay que saber si desaparece),
     // pero escribir su línea de log cada segundo solo genera I/O y ruido: se registra una
@@ -125,6 +142,8 @@ public sealed class SmtcMonitor : IDisposable
         {
             _ignoredLogged.Clear();
             _coverDecisionCache.Clear();
+            _coverChecks.Clear();
+            _restingSessions.Clear();
         }
         ClearWatches();
         ResetSnapshots();
@@ -352,6 +371,12 @@ public sealed class SmtcMonitor : IDisposable
             {
                 aumid = (session.SourceAppUserModelId ?? string.Empty).Trim();
 
+                if (attempt == 0 && IsResting(aumid))
+                {
+                    // Este reproductor contestó «no listo» hace un momento: no se insiste.
+                    return null;
+                }
+
                 var status = GetStatusCached(session, aumid);
                 if (status == PlaybackState.Closed)
                 {
@@ -468,42 +493,46 @@ public sealed class SmtcMonitor : IDisposable
                 else if (isBrowser)
                 {
                     var cacheKey = $"{aumid}|{mediaKey}";
-                    bool isReal;
+                    var decided = false;
+                    var isReal = false;
+                    Task<bool>? pendingCheck = null;
+
                     lock (_metadataGate)
                     {
-                        if (!_coverDecisionCache.TryGetValue(cacheKey, out isReal))
-                        {
-                            isReal = false;
-                        }
+                        decided = _coverDecisionCache.TryGetValue(cacheKey, out isReal);
+                        _coverChecks.TryGetValue(cacheKey, out pendingCheck);
                     }
 
-                    if (!_coverDecisionCache.ContainsKey(cacheKey))
+                    if (!decided)
                     {
-                        var browserCoverTask = IsRealCoverThumbnailAsync(media?.Thumbnail, cancellationToken);
-                        var browserTimeout = Task.Delay(150, cancellationToken);
-                        var browserCompleted = await Task.WhenAny(browserCoverTask, browserTimeout).ConfigureAwait(false);
-                        if (browserCompleted == browserCoverTask)
+                        pendingCheck ??= IsRealCoverThumbnailAsync(media?.Thumbnail, cancellationToken);
+
+                        lock (_metadataGate)
                         {
-                            isReal = await browserCoverTask.ConfigureAwait(false);
+                            if (_coverChecks.Count > 128) _coverChecks.Clear();
+                            _coverChecks[cacheKey] = pendingCheck;
+                        }
+
+                        var browserCompleted = await Task
+                            .WhenAny(pendingCheck, Task.Delay(BrowserCoverCheckWindow, cancellationToken))
+                            .ConfigureAwait(false);
+
+                        if (browserCompleted == pendingCheck)
+                        {
+                            isReal = await pendingCheck.ConfigureAwait(false);
+                            RememberCoverDecision(cacheKey, isReal);
+                            _log.Debug($"Portada de navegador para '{aumid}': {(isReal ? "real (>=200 px)" : "ignorada (icono/favicon)")}");
                         }
                         else
                         {
+                            // Sin veredicto NO se guarda nada: cachear «no es real» aquí dejaba
+                            // esa pista sin su portada hasta cambiar de canción solo porque el
+                            // primer PNG tardó unos milisegundos de más. La comprobación sigue
+                            // en curso y la siguiente vuelta la reutiliza.
                             isReal = false;
-                            _log.Debug($"Verificación de carátula de navegador tardó más de 100 ms para '{aumid}'; se asume no real.");
-                            _ = browserCoverTask.ContinueWith(t =>
-                            {
-                                if (t.IsFaulted)
-                                {
-                                    _log.Debug($"Verificación de carátula falló: {t.Exception?.GetBaseException().Message}");
-                                }
-                            }, TaskContinuationOptions.OnlyOnFaulted);
+                            _log.Debug(
+                                $"Verificación de carátula de navegador tardó más de {BrowserCoverCheckWindow.TotalMilliseconds:0} ms para '{aumid}'; se decide en la siguiente vuelta.");
                         }
-                        lock (_metadataGate)
-                        {
-                            if (_coverDecisionCache.Count > 128) _coverDecisionCache.Clear();
-                            _coverDecisionCache[cacheKey] = isReal;
-                        }
-                        _log.Debug($"Portada de navegador para '{aumid}': {(isReal ? "real (>=200 px)" : "ignorada (icono/favicon)")}");
                     }
 
                     thumbnail = isReal ? media?.Thumbnail : null;
@@ -584,6 +613,14 @@ public sealed class SmtcMonitor : IDisposable
             {
                 _log.Debug(
                     $"SMTC session '{aumid}' unreadable ({ex.GetType().Name}, 0x{ex.HResult:X8}): '{ex.Message}'");
+
+                if (ex.HResult == ErrorNotReady)
+                {
+                    // El reproductor está abierto pero su servidor todavía no sirve datos
+                    // (Gatefold hace esto mientras no suena nada). Reintentarlo en cada
+                    // vuelta costaba una excepción extra y 60 ms por sondeo.
+                    MarkResting(aumid);
+                }
                 return null;
             }
         }
@@ -950,6 +987,67 @@ public sealed class SmtcMonitor : IDisposable
         }
     }
 
+    /// <summary>Guarda el veredicto de la miniatura y libera la comprobación en curso.</summary>
+    private void RememberCoverDecision(string cacheKey, bool isReal)
+    {
+        lock (_metadataGate)
+        {
+            if (_coverDecisionCache.Count > 128)
+            {
+                _coverDecisionCache.Clear();
+            }
+
+            _coverDecisionCache[cacheKey] = isReal;
+            _coverChecks.Remove(cacheKey);
+        }
+    }
+
+    /// <summary>
+    /// True mientras una sesión que contestó «no listo» sigue en su respiro: se salta sin
+    /// leerla, sin reintento y sin una línea de log por vuelta.
+    /// </summary>
+    private bool IsResting(string aumid)
+    {
+        if (aumid.Length == 0)
+        {
+            return false;
+        }
+
+        lock (_metadataGate)
+        {
+            if (!_restingSessions.TryGetValue(aumid, out var until))
+            {
+                return false;
+            }
+
+            if (DateTimeOffset.UtcNow < until)
+            {
+                return true;
+            }
+
+            _restingSessions.Remove(aumid);
+            return false;
+        }
+    }
+
+    private void MarkResting(string aumid)
+    {
+        if (aumid.Length == 0)
+        {
+            return;
+        }
+
+        lock (_metadataGate)
+        {
+            if (_restingSessions.Count > 64)
+            {
+                _restingSessions.Clear();
+            }
+
+            _restingSessions[aumid] = DateTimeOffset.UtcNow + UnreadableRest;
+        }
+    }
+
     private sealed class PlaybackCache
     {
         public PlaybackState Status { get; init; }
@@ -1149,11 +1247,40 @@ public sealed class SmtcMonitor : IDisposable
         OnManagerChanged();
     }
 
+    /// <summary>
+    /// Levanta el respiro de una sesión en cuanto Windows avisa de que está viva: un
+    /// reproductor que pasa de «no listo» a reproducir no debe esperar al respiro.
+    /// </summary>
+    private void ClearResting(GlobalSystemMediaTransportControlsSession? session)
+    {
+        string aumid;
+
+        try
+        {
+            aumid = (session?.SourceAppUserModelId ?? string.Empty).Trim();
+        }
+        catch
+        {
+            return;
+        }
+
+        if (aumid.Length == 0)
+        {
+            return;
+        }
+
+        lock (_metadataGate)
+        {
+            _restingSessions.Remove(aumid);
+        }
+    }
+
     private void OnSessionMediaPropertiesChanged(
         GlobalSystemMediaTransportControlsSession sender,
         MediaPropertiesChangedEventArgs args)
     {
         Interlocked.Increment(ref _metadataVersion);
+        ClearResting(sender);
         OnManagerChanged();
     }
 
@@ -1162,6 +1289,7 @@ public sealed class SmtcMonitor : IDisposable
         PlaybackInfoChangedEventArgs args)
     {
         Interlocked.Increment(ref _playbackVersion);
+        ClearResting(sender);
         OnManagerChanged();
     }
 
