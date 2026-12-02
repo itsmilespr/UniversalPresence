@@ -36,6 +36,26 @@ The full release history (including binaries and SHA-256) lives on the
 - Al cambiar el idioma o el tema en Ajustes, la ventana se quedaba en blanco o con los textos
   anteriores hasta cerrarla y abrirla: las pestañas reconstruidas vuelven a recibir el tema y
   la cabecera, la pista y los botones se traducen al momento.
+- Quitar la presencia no pedía hueco en el límite de Discord, así que el envío podía ser
+  rechazado y la canción anterior se quedaba fija. Ahora cuenta como cualquier otro cambio.
+- Las carátulas con transparencia (logos, portadas con fondo recortado) salían con fondo
+  blanco: el optimizador pintaba un lienzo opaco e igual lo llamaba PNG. Con alfa se conserva
+  la transparencia; las fotos siguen recomprimiéndose en JPEG.
+- Un reproductor cuyo servidor SMTC contesta «no listo» (por ejemplo Gatefold abierto sin
+  sonar, error `0x80070015`) se reintentaba en cada vuelta, con dos excepciones y 60 ms de
+  espera por sondeo. Ahora descansa unos segundos, y cualquier aviso de Windows de que la
+  sesión cambió lo despierta.
+- Si la comprobación de si la miniatura de un navegador es una carátula tardaba más de
+  150 ms, se guardaba «no es real» y esa pista se quedaba sin su portada hasta cambiar de
+  canción. Ahora se decide en la siguiente vuelta, reutilizando la comprobación en curso.
+- Con el host de portadas caído se pagaba un intento —y hasta 30 s de timeout— por cada
+  carátula nueva. Tras tres fallos seguidos se deja de intentar un minuto y se usa el host
+  alternativo o la cola de reintentos.
+- La purga de portadas del host propio nunca borraba nada: listaba el prefijo `covers/` pero
+  las claves se guardan sin él, así que el bucket crecía para siempre. Ahora lista el bucket
+  y conserva las 1000 imágenes más recientes.
+- Una entrada nula en la caché de portadas hacía que se descartara la caché completa, con lo
+  que había que volver a subir todas las carátulas. Solo se descarta esa entrada.
 
 ## [1.10.0] - 2026-11-30
 
