@@ -283,6 +283,17 @@ public sealed class ProgramIconAssetService
     {
         try
         {
+            // Las URL pertenecen a una aplicación de Discord concreta y la caché solo se
+            // vuelve a cargar si ese id coincide. En modo --dry-run el id va vacío: guardar
+            // entonces dejaría el archivo con ClientId "" y la app normal lo rechazaría al
+            // arrancar, volviendo a extraer y subir cada icono (y perdiéndolo si la subida
+            // falla). Sin id no se toca el archivo.
+            var clientId = _options.DiscordClientId.Trim();
+            if (clientId.Length == 0)
+            {
+                return;
+            }
+
             var directory = Path.GetDirectoryName(_cachePath);
             if (!string.IsNullOrEmpty(directory))
             {
@@ -306,7 +317,7 @@ public sealed class ProgramIconAssetService
             var payload = new CacheFile
             {
                 Version = CacheVersion,
-                ClientId = _options.DiscordClientId,
+                ClientId = clientId,
                 SavedAt = now,
                 Entries = entries,
             };

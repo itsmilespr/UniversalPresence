@@ -4,6 +4,37 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.11.0] - 2026-12-02
+
+### Added
+- Ajustes muestra los reproductores que Windows ha notificado durante la sesión, con una
+  casilla para publicarlos o ignorarlos, en lugar de tener que escribir el nombre a mano.
+- «Descargar actualizaciones automáticamente» (activado por defecto). Al desmarcarlo la app
+  solo avisa de la versión nueva y descarga cuando se pulsa el elemento del menú, útil con
+  conexión de datos limitados.
+- La actualización descargada se comprueba también con la firma Authenticode: el SHA-256
+  demuestra que coincide con lo publicado, la firma demuestra quién lo publicó. Una firma
+  presente pero inválida se descarta siempre, y `RequireSignedUpdates` permite exigir además
+  que esté firmada. El flujo de release firma el `.exe` en cuanto exista el certificado en
+  los Secrets del repositorio.
+
+### Changed
+- El ejecutable de un solo archivo se comprime: la descarga pasa de ~163 MB a la mitad, lo
+  que se nota en cada actualización.
+
+### Fixed
+- El icono del reproductor desaparecía al día siguiente: la comprobación de vida de la
+  imagen usaba HEAD y el host propio contestaba 404 a HEAD aunque el archivo existiera, así
+  que a las 24 h se daba por borrado y la renovación podía fallar. Ahora se sondea con un
+  GET de un byte, que responde igual en todos los hosts, y el host de portadas atiende HEAD
+  como GET sin cuerpo.
+- `--test --dry-run` guardaba la caché de iconos con el id de Discord vacío, así que la app
+  normal rechazaba el archivo al arrancar y volvía a extraer y subir todos los iconos en cada
+  inicio (y los perdía si la subida fallaba). Sin id no se toca la caché.
+- Al cambiar el idioma o el tema en Ajustes, la ventana se quedaba en blanco o con los textos
+  anteriores hasta cerrarla y abrirla: las pestañas reconstruidas vuelven a recibir el tema y
+  la cabecera, la pista y los botones se traducen al momento.
+
 ## [1.10.0] - 2026-11-30
 
 ### Added

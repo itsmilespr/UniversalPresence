@@ -2,7 +2,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (request.method === "GET" && url.pathname.startsWith("/covers/")) {
+    // HEAD se atiende igual que GET pero sin cuerpo: la app comprueba con HEAD si una
+    // imagen sigue viva, y contestar 404 a HEAD la daba por borrada aunque existiera.
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/covers/")) {
       const key = decodeURIComponent(url.pathname.slice("/covers/".length));
       if (!key || key.includes("..")) {
         return new Response("Not found", { status: 404 });
@@ -17,7 +19,7 @@ export default {
       object.writeHttpMetadata(headers);
       headers.set("Cache-Control", "public, max-age=31536000, immutable");
       headers.set("Access-Control-Allow-Origin", "*");
-      return new Response(object.body, { headers });
+      return new Response(request.method === "HEAD" ? null : object.body, { headers });
     }
 
     if (request.method === "POST" && url.pathname === "/upload") {

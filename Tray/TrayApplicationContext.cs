@@ -39,6 +39,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _updateTimer;
     private readonly Control _dispatcher;
     private bool _updateBusy;
+    private UpdateInfo? _pendingUpdate;
     private TrayVisualState _visualState = TrayVisualState.Idle;
     private bool _closing;
     private bool _settingsOpen;
@@ -58,7 +59,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _ = _dispatcher.Handle; // created on the WinForms thread, used to marshal
 
         _engine = new PresenceEngine(options, log);
-        _updater = new UpdateService(log);
+        _updater = new UpdateService(log, options.RequireSignedUpdates);
 
         _statusItem = new ToolStripMenuItem(_ui.Starting) { Enabled = false };
 
@@ -135,16 +136,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         channelMenu.DropDownItems.Add(_channelBetaItem);
 
         _updateItem = new ToolStripMenuItem(_ui.CheckUpdates);
-        _updateItem.Click += (_, _) =>
-        {
-            if (_updater.HasDownloadedUpdate)
-            {
-                BeginExit();
-                return;
-            }
-
-            _ = CheckForUpdatesAsync(manual: true);
-        };
+        _updateItem.Click += (_, _) => _ = HandleUpdateClickAsync();
 
         _autoUpdateItem = new ToolStripMenuItem(_ui.AutoUpdate)
         {
@@ -718,13 +710,25 @@ public sealed class TrayApplicationContext : ApplicationContext
                 return;
             }
 
-            _updateItem.Text = string.Format(_ui.Downloading, info.Tag);
-            _updateItem.Enabled = false;
             _notifyIcon.ShowBalloonTip(
                 7_000,
                 _ui.AppName,
                 string.Format(_ui.UpdateAvailable, info.Tag),
                 ToolTipIcon.Info);
+
+            // Con la descarga automática desactivada solo se avisa: se descarga cuando el
+            // usuario pulsa el elemento del menú. Así una conexión con datos limitados no
+            // gasta ~70 MB sin permiso.
+            if (!_options.AutoDownloadUpdates)
+            {
+                _pendingUpdate = info;
+                _updateItem.Text = _strings.T("UpdateDownloadNow", info.Tag);
+                _updateItem.Enabled = true;
+                return;
+            }
+
+            _updateItem.Text = string.Format(_ui.Downloading, info.Tag);
+            _updateItem.Enabled = false;
 
             var path = await _updater.DownloadAsync(info);
 
@@ -743,7 +747,8 @@ public sealed class TrayApplicationContext : ApplicationContext
                 return;
             }
 
-            _updateItem.Text = $"Actualizar a {info.Tag} y reiniciar";
+            _pendingUpdate = null;
+            _updateItem.Text = _strings.T("UpdateRestartToApply", info.Tag);
             _updateItem.Enabled = true;
             _notifyIcon.ShowBalloonTip(
                 8_000,
@@ -772,11 +777,86 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             _updateBusy = false;
 
-            if (!_closing && !_updater.HasDownloadedUpdate)
+            if (!_closing && !_updater.HasDownloadedUpdate && _pendingUpdate is null)
             {
                 _updateItem.Text = _ui.CheckUpdates;
                 _updateItem.Enabled = true;
             }
+        }
+    }
+
+    private async Task HandleUpdateClickAsync()
+    {
+        if (_updater.HasDownloadedUpdate)
+        {
+            BeginExit();
+            return;
+        }
+
+        if (_pendingUpdate is { } pending && !_options.AutoDownloadUpdates)
+        {
+            await DownloadPendingUpdateAsync(pending);
+            return;
+        }
+
+        await CheckForUpdatesAsync(manual: true);
+    }
+
+    private async Task DownloadPendingUpdateAsync(UpdateInfo info)
+    {
+        if (_closing || _updateBusy)
+        {
+            return;
+        }
+
+        _updateBusy = true;
+        _updateItem.Enabled = false;
+        _updateItem.Text = string.Format(_ui.Downloading, info.Tag);
+
+        try
+        {
+            var path = await _updater.DownloadAsync(info);
+
+            if (_closing)
+            {
+                return;
+            }
+
+            if (path is null)
+            {
+                _notifyIcon.ShowBalloonTip(
+                    7_000,
+                    _ui.AppName,
+                    _ui.DownloadFailed,
+                    ToolTipIcon.Warning);
+                _updateItem.Text = _strings.T("UpdateDownloadNow", info.Tag);
+                _updateItem.Enabled = true;
+                return;
+            }
+
+            _pendingUpdate = null;
+            _updateItem.Text = _strings.T("UpdateRestartToApply", info.Tag);
+            _updateItem.Enabled = true;
+            _notifyIcon.ShowBalloonTip(
+                8_000,
+                _ui.AppName,
+                string.Format(_ui.UpdateReady, info.Tag),
+                ToolTipIcon.Info);
+        }
+        catch (OperationCanceledException)
+        {
+            // cerrando
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"Could not download the update: {ex.Message}");
+            _notifyIcon.ShowBalloonTip(7_000, _ui.AppName, _ui.DownloadFailed, ToolTipIcon.Warning);
+            _updateItem.Text = _strings.T("UpdateDownloadNow", info.Tag);
+            _updateItem.Enabled = true;
+        }
+        finally
+        {
+            _updateBusy = false;
         }
     }
 

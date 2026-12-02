@@ -28,13 +28,15 @@ public sealed class UpdateService : IDisposable
 
     private readonly Log _log;
     private readonly string _directory;
+    private readonly bool _requireSigned;
     private readonly CancellationTokenSource _cts = new();
     private UpdateInfo? _available;
     private string? _downloadedPath;
 
-    public UpdateService(Log log)
+    public UpdateService(Log log, bool requireSigned = false)
     {
         _log = log;
+        _requireSigned = requireSigned;
         _directory = Path.Combine(AppOptions.LocalDataDirectory, "updates");
         Directory.CreateDirectory(_directory);
     }
@@ -111,7 +113,15 @@ public sealed class UpdateService : IDisposable
         return info;
     }
 
-    private UpdateInfo? ParseRelease(JsonElement root)
+    private UpdateInfo? ParseRelease(JsonElement root) =>
+        ParseReleaseCore(root, CurrentVersion, AssetName, _log);
+
+    /// <summary>Parser puro, separado de la red para poder probarlo con JSON de ejemplo.</summary>
+    internal static UpdateInfo? ParseReleaseCore(
+        JsonElement root,
+        Version currentVersion,
+        string assetName,
+        Log? log)
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
@@ -128,15 +138,15 @@ public sealed class UpdateService : IDisposable
 
         if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version))
         {
-            _log.Debug($"Release '{tag}' has no recognizable version.");
+            log?.Debug($"Release '{tag}' has no recognizable version.");
             return null;
         }
 
         version = Normalize(version);
 
-        if (version.CompareTo(CurrentVersion) <= 0)
+        if (version.CompareTo(currentVersion) <= 0)
         {
-            _log.Debug($"No updates: {tag} is not newer than {CurrentVersion}.");
+            log?.Debug($"No updates: {tag} is not newer than {currentVersion}.");
             return null;
         }
 
@@ -148,7 +158,7 @@ public sealed class UpdateService : IDisposable
         foreach (var asset in assets.EnumerateArray())
         {
             if (!asset.TryGetProperty("name", out var name)
-                || !string.Equals(name.GetString(), AssetName, StringComparison.Ordinal))
+                || !string.Equals(name.GetString(), assetName, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -176,7 +186,7 @@ public sealed class UpdateService : IDisposable
             return new UpdateInfo(version, tag, downloadUrl, size, sha256);
         }
 
-        _log.Debug($"La release {tag} no incluye {AssetName}.");
+        log?.Debug($"La release {tag} no incluye {assetName}.");
         return null;
     }
 
@@ -432,6 +442,26 @@ public sealed class UpdateService : IDisposable
             }
 
             _log.Info("Update SHA-256 verified.");
+
+            var signature = UpdateSignature.Check(temp);
+
+            if (signature == UpdateSignature.Status.Invalid)
+            {
+                _log.Warn("La firma Authenticode de la actualización no es válida; se descarta.");
+                File.Delete(temp);
+                return null;
+            }
+
+            if (signature == UpdateSignature.Status.Unsigned && _requireSigned)
+            {
+                _log.Warn("La actualización no está firmada y RequireSignedUpdates está activo; se descarta.");
+                File.Delete(temp);
+                return null;
+            }
+
+            _log.Info(signature == UpdateSignature.Status.Valid
+                ? "Update Authenticode signature verified."
+                : "Update is unsigned; SHA-256 matched.");
 
             File.Move(temp, target, true);
             _downloadedPath = target;

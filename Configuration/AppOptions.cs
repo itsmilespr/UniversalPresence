@@ -172,6 +172,19 @@ public sealed class AppOptions
     /// </summary>
     public bool AutoUpdate { get; set; } = true;
 
+    /// <summary>
+    /// Descarga la actualización en cuanto aparece. Si es false, la app solo avisa y la
+    /// descarga cuando el usuario pulsa el elemento del menú (útil con datos limitados).
+    /// </summary>
+    public bool AutoDownloadUpdates { get; set; } = true;
+
+    /// <summary>
+    /// Exige una firma Authenticode válida en el .exe descargado. Se deja en false hasta
+    /// que las releases se firmen con un certificado; con true, una release sin firmar no
+    /// se instala. Una firma presente pero inválida se rechaza siempre.
+    /// </summary>
+    public bool RequireSignedUpdates { get; set; }
+
     /// <summary>Playing | Listening | Watching | Competing.</summary>
     public string ActivityType { get; set; } = "Listening";
 

@@ -10,6 +10,10 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      # La firma se activa solo cuando el repositorio tiene el certificado en Secrets.
+      # Sin SIGNING_PFX_BASE64 la release sale sin firmar, como hasta ahora.
+      HAS_SIGNING: ${{ secrets.SIGNING_PFX_BASE64 != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +27,26 @@ jobs:
           dotnet publish UniversalPresence.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
           -p:DebugType=None -p:DebugSymbols=false -o dist
+
+      - name: Firmar el ejecutable (opcional)
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe no está disponible en el runner.' }
+
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PFX_PASSWORD `
+            /tr http://timestamp.digicert.com /td SHA256 dist/UniversalPresence.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool falló con código $LASTEXITCODE" }
+
+          Remove-Item $pfx -Force
 
       - name: Crear la release con el .exe
         shell: pwsh

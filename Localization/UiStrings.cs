@@ -81,6 +81,14 @@ public sealed class UiStrings
         ["ChannelMenu"] = "Update channel",
         ["ChannelStable"] = "Stable",
         ["ChannelBeta"] = "Beta (includes previews)",
+        ["AutoDownloadUpdates"] = "Download updates automatically",
+        ["UpdateDownloadNow"] = "Download {0}",
+        ["UpdateRestartToApply"] = "Update to {0} and restart",
+
+        // --- Reproductores detectados ---------------------------------------------
+        ["DetectedPlayersGroup"] = "Players Windows has seen",
+        ["DetectedPlayersHint"] = "Check a player to publish it; uncheck it to ignore it. The list fills as Windows reports sessions while the app is running.",
+        ["DetectedPlayersEmpty"] = "No players detected yet. Start some music and reopen this window.",
 
         // --- Estadísticas ---------------------------------------------------------
         ["StatsTitle"] = "Universal Presence — Listening statistics",
@@ -208,6 +216,13 @@ public sealed class UiStrings
         ["ChannelMenu"] = "Canal de actualizaciones",
         ["ChannelStable"] = "Estable",
         ["ChannelBeta"] = "Beta (incluye versiones de prueba)",
+        ["AutoDownloadUpdates"] = "Descargar actualizaciones automáticamente",
+        ["UpdateDownloadNow"] = "Descargar {0}",
+        ["UpdateRestartToApply"] = "Actualizar a {0} y reiniciar",
+
+        ["DetectedPlayersGroup"] = "Reproductores que Windows ha visto",
+        ["DetectedPlayersHint"] = "Marca un reproductor para publicarlo y desmárcalo para ignorarlo. La lista se llena con las sesiones que Windows va notificando mientras la app está abierta.",
+        ["DetectedPlayersEmpty"] = "Todavía no se ha detectado ninguno. Pon música y vuelve a abrir esta ventana.",
 
         ["StatsTitle"] = "Universal Presence — Estadísticas de escucha",
         ["StatsTotalPlays"] = "Reproducciones",

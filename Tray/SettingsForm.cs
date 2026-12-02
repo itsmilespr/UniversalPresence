@@ -2,6 +2,7 @@ using System.Drawing;
 using UniversalPresence.Configuration;
 using UniversalPresence.Infrastructure;
 using UniversalPresence.Localization;
+using UniversalPresence.Media;
 
 namespace UniversalPresence.Tray;
 
@@ -19,10 +20,18 @@ public sealed class SettingsForm : Form
     private UiStrings _strings;
     private TabControl _tabs = null!;
     private Panel _headerPanel = null!;
+    private Label _headerTitle = null!;
+    private Label _headerSubtitle = null!;
+    private Label _hintLabel = null!;
+    private Button _saveButton = null!;
+    private Button _cancelButton = null!;
 
     // --- Blacklist tab ----------------------------------------------------------
     private ListBox _ignoredList = null!;
     private TextBox _newPlayer = null!;
+    private CheckedListBox _detectedPlayers = null!;
+    private CheckBox _autoDownloadUpdates = null!;
+    private bool _detectedLoading;
 
     // --- Behavior tab -----------------------------------------------------------
     private CheckBox _appendPlayer = null!;
@@ -178,7 +187,7 @@ public sealed class SettingsForm : Form
             BackColor = PageBg,
         };
 
-        var saveButton = new Button
+        _saveButton = new Button
         {
             Name = "SaveButton",
             Text = _ui.Save,
@@ -190,9 +199,9 @@ public sealed class SettingsForm : Form
             Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
             Margin = new Padding(0, 0, 0, 0),
         };
-        saveButton.FlatAppearance.BorderSize = 0;
+        _saveButton.FlatAppearance.BorderSize = 0;
 
-        var cancelButton = new Button
+        _cancelButton = new Button
         {
             Text = _ui.Cancel,
             AutoSize = true,
@@ -202,7 +211,7 @@ public sealed class SettingsForm : Form
             Margin = new Padding(0, 0, 8, 0),
         };
 
-        saveButton.Click += (_, _) =>
+        _saveButton.Click += (_, _) =>
         {
             if (!SaveSettings()) return;
             _saved = true;
@@ -210,17 +219,17 @@ public sealed class SettingsForm : Form
             Close();
         };
 
-        cancelButton.Click += (_, _) =>
+        _cancelButton.Click += (_, _) =>
         {
             _cancelled = true;
             DialogResult = DialogResult.Cancel;
             Close();
         };
 
-        buttons.Controls.Add(saveButton);
-        buttons.Controls.Add(cancelButton);
+        buttons.Controls.Add(_saveButton);
+        buttons.Controls.Add(_cancelButton);
 
-        var hint = new Label
+        _hintLabel = new Label
         {
             Text = _ui.Hint,
             Dock = DockStyle.Bottom,
@@ -239,7 +248,7 @@ public sealed class SettingsForm : Form
             BackColor = Accent,
             Padding = new Padding(20, 14, 20, 14),
         };
-        var headerTitle = new Label
+        _headerTitle = new Label
         {
             Text = _ui.AppName,
             Font = new Font("Segoe UI", 16f, FontStyle.Bold, GraphicsUnit.Point),
@@ -248,32 +257,32 @@ public sealed class SettingsForm : Form
             Location = new Point(20, 12),
             BackColor = Color.Transparent,
         };
-        var headerSubtitle = new Label
+        _headerSubtitle = new Label
         {
-            Text = $"{_ui.Settings.TrimEnd('…').Trim()} · v{typeof(SettingsForm).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"}",
+            Text = HeaderSubtitleText(),
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Color.FromArgb(220, 235, 255),
             AutoSize = true,
             Location = new Point(22, 46),
             BackColor = Color.Transparent,
         };
-        _headerPanel.Controls.Add(headerTitle);
-        _headerPanel.Controls.Add(headerSubtitle);
+        _headerPanel.Controls.Add(_headerTitle);
+        _headerPanel.Controls.Add(_headerSubtitle);
         RoundCorners(_headerPanel, 0);
 
         // El panel Fill se añade al final para que los paneles inferiores (botones/pista)
         // queden por encima y no tapen los controles de las pestañas.
         Controls.Add(buttons);
-        Controls.Add(hint);
+        Controls.Add(_hintLabel);
         Controls.Add(_tabs);
         Controls.Add(_headerPanel);
         _tabs.BringToFront();
 
-        RoundCorners(saveButton, 8);
-        RoundCorners(cancelButton, 8);
+        RoundCorners(_saveButton, 8);
+        RoundCorners(_cancelButton, 8);
 
-        AcceptButton = saveButton;
-        CancelButton = cancelButton;
+        AcceptButton = _saveButton;
+        CancelButton = _cancelButton;
 
         RefreshIgnoredList();
         ApplyTheme();
@@ -393,10 +402,58 @@ public sealed class SettingsForm : Form
             AddTypedPlayer();
         };
 
+        _detectedPlayers = new CheckedListBox
+        {
+            Dock = DockStyle.Top,
+            Height = 120,
+            IntegralHeight = false,
+            CheckOnClick = true,
+            Name = "DetectedPlayersList",
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point),
+        };
+        _detectedPlayers.ItemCheck += (_, eventArgs) =>
+        {
+            if (_detectedLoading || eventArgs.Index < 0) return;
+            if (_detectedPlayers.Items[eventArgs.Index] is not DetectedPlayer player) return;
+            ApplyDetectedState(player, eventArgs.NewValue == CheckState.Checked);
+        };
+
+        var detectedHint = new Label
+        {
+            Text = _strings["DetectedPlayersHint"],
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(90, 90, 90),
+            Margin = new Padding(0, 8, 0, 0),
+            Font = new Font("Segoe UI", 9f, FontStyle.Italic, GraphicsUnit.Point),
+        };
+
+        var detectedEmpty = new Label
+        {
+            Text = _strings["DetectedPlayersEmpty"],
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ForeColor = Color.FromArgb(120, 120, 120),
+            Margin = new Padding(0, 4, 0, 0),
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point),
+        };
+
         var panel = Stack();
         AddRow(panel, _ignoredList);
         AddRow(panel, addRow);
         AddRow(panel, hint);
+        AddRow(panel, Header(_strings["DetectedPlayersGroup"]));
+        AddRow(panel, _detectedPlayers);
+        AddRow(panel, detectedHint);
+
+        RefreshDetectedPlayers();
+
+        if (_detectedPlayers.Items.Count == 0)
+        {
+            AddRow(panel, detectedEmpty);
+        }
+
         return panel;
     }
 
@@ -465,7 +522,9 @@ public sealed class SettingsForm : Form
             if (_languageBox.SelectedItem is not LanguageItem li) return;
             _selectedLanguage = li.Code;
             _ui = UiText.For(li.Code);
+            _strings = UiStrings.For(li.Code);
             Text = _ui.SettingsTitle;
+            ApplyLanguageToChrome();
             BeginInvoke(new Action(RebuildTabs));
         };
 
@@ -479,6 +538,11 @@ public sealed class SettingsForm : Form
         AddRow(panel, _hideIfNoArtwork);
         AddRow(panel, _startWithWindows);
         AddRow(panel, _showProgress);
+        _autoDownloadUpdates = MakeCheck(
+            _strings["AutoDownloadUpdates"],
+            _options.AutoDownloadUpdates,
+            "AutoDownloadUpdatesCheck");
+        AddRow(panel, _autoDownloadUpdates);
         AddRow(panel, _darkMode);
         AddRow(panel, pauseRow);
 
@@ -1467,6 +1531,42 @@ public sealed class SettingsForm : Form
         RefreshIgnoredList();
     }
 
+    private void RefreshDetectedPlayers()
+    {
+        if (_detectedPlayers is null) return;
+
+        _detectedLoading = true;
+        try
+        {
+            _detectedPlayers.Items.Clear();
+            foreach (var player in DetectedPlayerRegistry.Snapshot())
+            {
+                _detectedPlayers.Items.Add(player, !IsDetectedIgnored(player));
+            }
+        }
+        finally
+        {
+            _detectedLoading = false;
+        }
+    }
+
+    private bool IsDetectedIgnored(DetectedPlayer player) =>
+        _ignored.Any(entry => player.Matches(entry));
+
+    private void ApplyDetectedState(DetectedPlayer player, bool enabled)
+    {
+        if (enabled)
+        {
+            _ignored.RemoveAll(entry => player.Matches(entry));
+        }
+        else if (!IsDetectedIgnored(player))
+        {
+            _ignored.Add(string.IsNullOrWhiteSpace(player.Aumid) ? player.Name : player.Aumid);
+        }
+
+        RefreshIgnoredList();
+    }
+
     private void RefreshIgnoredList(string? select = null)
     {
         _ignoredList.BeginUpdate();
@@ -1658,7 +1758,25 @@ public sealed class SettingsForm : Form
         _tabs.TabPages.Add(MakeTab(_ui.LastFmTab, BuildLastFmTab()));
         _tabs.TabPages.Add(MakeTab(_strings["AdvancedTab"], BuildAdvancedTab()));
         if (index >= 0 && index < _tabs.TabPages.Count) _tabs.SelectedIndex = index;
+
+        // Las pestañas nuevas nacen con los colores claro por defecto: sin volver a aplicar el
+        // tema, en modo oscuro todo el contenido quedaba blanco sobre blanco (ventana en blanco)
+        // hasta cerrar y abrir de nuevo Ajustes.
+        ApplyTheme();
     }
+
+    /// <summary>Textos de la ventana que no viven dentro de las pestañas (idioma en caliente).</summary>
+    private void ApplyLanguageToChrome()
+    {
+        _headerTitle.Text = _ui.AppName;
+        _headerSubtitle.Text = HeaderSubtitleText();
+        _hintLabel.Text = _ui.Hint;
+        _saveButton.Text = _ui.Save;
+        _cancelButton.Text = _ui.Cancel;
+    }
+
+    private string HeaderSubtitleText() =>
+        $"{_ui.Settings.TrimEnd('…').Trim()} · v{typeof(SettingsForm).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"}";
 
     /// <summary>
     /// Reconstruye la ventana desde las opciones cargadas (cambio de perfil). Sin esto los
@@ -1687,8 +1805,8 @@ public sealed class SettingsForm : Form
         _ui = UiText.For(_selectedLanguage);
         _strings = UiStrings.For(_selectedLanguage);
         Text = _ui.SettingsTitle;
+        ApplyLanguageToChrome();
         RebuildTabs();
-        ApplyTheme();
     }
 
     private bool SaveSettings()
@@ -1701,6 +1819,7 @@ public sealed class SettingsForm : Form
         _options.UsePlayerNameAsActivityName = _usePlayerNameAsActivity.Checked;
         _options.HideIfNoArtwork = _hideIfNoArtwork.Checked;
         _options.StartWithWindows = _startWithWindows.Checked;
+        _options.AutoDownloadUpdates = _autoDownloadUpdates.Checked;
         _options.ShowProgress = _showProgress.Checked;
         _options.DarkMode = _darkMode.Checked;
         _options.PauseRefreshSeconds = (int)_pauseRefresh.Value;

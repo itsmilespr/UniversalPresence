@@ -360,6 +360,10 @@ public sealed class SmtcMonitor : IDisposable
 
                 var identity = _identity.Resolve(aumid);
 
+                // Se registra ANTES de la lista negra: así Ajustes puede enseñar también el
+                // navegador que el usuario tiene ignorado y permitirle habilitarlo.
+                DetectedPlayerRegistry.Record(aumid, identity.Name);
+
                 // Blacklist check happens before any metadata/artwork read: a browser playing
                 // YouTube never reaches the activity builder and behaves as "no music".
                 if (_options.IsIgnoredPlayer(aumid, identity.Name, identity.ExecutablePath, identity.FileName))

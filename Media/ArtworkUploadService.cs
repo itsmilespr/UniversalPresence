@@ -252,6 +252,12 @@ public sealed class ArtworkUploadService
     /// <summary>
     /// Comprueba si una URL sigue sirviendo la imagen. true = vive, false = el host la borró,
     /// null = no se pudo saber (red, 5xx, 403…).
+    ///
+    /// Se pide un solo byte con GET en lugar de un HEAD: el host propio solo atendía GET y
+    /// contestaba 404 a HEAD aunque la imagen existiera, así que cada icono de reproductor y
+    /// cada portada se daban por borrados a las 24 h. Al renovarlos, la subida podía fallar
+    /// y el icono desaparecía del rich presence. Con GET la respuesta es la misma en todos
+    /// los hosts y solo cuesta una petición.
     /// </summary>
     public async Task<bool?> IsUrlAliveAsync(string url, CancellationToken cancellationToken)
     {
@@ -262,39 +268,18 @@ public sealed class ArtworkUploadService
 
         try
         {
-            using var head = new HttpRequestMessage(HttpMethod.Head, url);
-            using var headResponse = await Http
-                .SendAsync(head, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (headResponse.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-            {
-                return false;
-            }
-
-            if (headResponse.IsSuccessStatusCode)
-            {
-                return true;
-            }
-
-            if (headResponse.StatusCode is not (HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented))
-            {
-                return null;
-            }
-
-            // Algunos hosts no aceptan HEAD: se pide solo el primer byte.
             using var get = new HttpRequestMessage(HttpMethod.Get, url);
             get.Headers.Range = new RangeHeaderValue(0, 0);
-            using var getResponse = await Http
+            using var response = await Http
                 .SendAsync(get, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (getResponse.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
                 return false;
             }
 
-            return getResponse.IsSuccessStatusCode ? true : null;
+            return response.IsSuccessStatusCode ? true : null;
         }
         catch (OperationCanceledException)
         {
