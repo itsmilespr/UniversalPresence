@@ -54,7 +54,14 @@ public static class ImageOptimizer
             var width = Math.Max(1, (int)Math.Round(source.Width * scale));
             var height = Math.Max(1, (int)Math.Round(source.Height * scale));
 
-            using var target = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+            // El lienzo lleva alfa solo si la fuente la tiene: pintar de blanco un bitmap de
+            // 24 bpp y llamar PNG al resultado era lo que dejaba los logos con fondo blanco.
+            var keepsAlpha = Image.IsAlphaPixelFormat(source.PixelFormat);
+
+            using var target = new Bitmap(
+                width,
+                height,
+                keepsAlpha ? PixelFormat.Format32bppArgb : PixelFormat.Format24bppRgb);
             using (var graphics = Graphics.FromImage(target))
             {
                 graphics.CompositingQuality = CompositingQuality.HighQuality;
@@ -62,29 +69,24 @@ public static class ImageOptimizer
                 graphics.SmoothingMode = SmoothingMode.HighQuality;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-                // Fondo blanco: si el PNG original tenía transparencia, el JPEG no la
-                // convierte en negro.
-                graphics.Clear(Color.White);
+                // Fondo blanco solo cuando el destino no puede ser transparente.
+                graphics.Clear(keepsAlpha ? Color.Transparent : Color.White);
                 graphics.DrawImage(source, 0, 0, width, height);
             }
 
-            var jpeg = Encode(target, ImageFormat.Jpeg);
-
-            // El PNG solo se plantea cuando la fuente puede tener transparencia: en fotos
-            // (el caso normal) se evita una segunda codificación y la portada llega antes
-            // al host público.
+            // Con transparencia hay que quedarse en PNG: la codificación JPEG descarta el
+            // alfa. Las fotos (sin alfa, el caso normal) siguen yendo a JPEG, que pesa
+            // mucho menos y llega antes al host público.
             byte[] bytes;
-            var usePng = false;
+            var usePng = keepsAlpha;
 
-            if (Image.IsAlphaPixelFormat(source.PixelFormat))
+            if (keepsAlpha)
             {
-                var png = Encode(target, ImageFormat.Png);
-                usePng = png.Length < jpeg.Length;
-                bytes = usePng ? png : jpeg;
+                bytes = Encode(target, ImageFormat.Png);
             }
             else
             {
-                bytes = jpeg;
+                bytes = Encode(target, ImageFormat.Jpeg);
             }
 
             if (bytes.Length >= input.Length && scale >= 1.0)

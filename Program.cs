@@ -216,7 +216,9 @@ internal static class Program
         File.Move(temp, target, overwrite: true);
     }
 
-    private static DateTimeOffset _lastCrashBundleAt = DateTimeOffset.MinValue;
+    // Interlocked: el paquete de diagnóstico puede pedirse desde el hilo de la interfaz y
+    // desde uno de fondo, y dos escrituras simultáneas dejarían dos zips.
+    private static long _lastCrashBundleUnixMs;
 
     /// <summary>
     /// Registra un fallo no controlado y, como mucho una vez cada diez minutos, deja un
@@ -227,13 +229,20 @@ internal static class Program
     {
         log.Error("Unhandled exception.", exception);
 
-        var now = DateTimeOffset.UtcNow;
-        if (now - _lastCrashBundleAt < TimeSpan.FromMinutes(10))
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var previous = Interlocked.Read(ref _lastCrashBundleUnixMs);
+
+        if (previous != 0
+            && nowMs - previous < (long)TimeSpan.FromMinutes(10).TotalMilliseconds)
         {
             return;
         }
 
-        _lastCrashBundleAt = now;
+        // Solo el hilo que consigue el intercambio escribe el paquete.
+        if (Interlocked.CompareExchange(ref _lastCrashBundleUnixMs, nowMs, previous) != previous)
+        {
+            return;
+        }
 
         try
         {

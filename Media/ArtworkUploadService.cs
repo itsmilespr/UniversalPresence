@@ -57,6 +57,17 @@ public sealed class ArtworkUploadService
     // aparta mientras haya alguna: la carátula visible nunca espera detrás de una antigua.
     private int _foregroundUploads;
 
+    // Cortacircuitos del host principal: con el host caído, cada carátula nueva pagaba su
+    // intento —y su timeout de 30 s— antes de rendirse. Tras tres fallos seguidos se deja de
+    // intentar un minuto y se usa el alternativo, en lugar de repetir el mismo error.
+    private const int PrimaryFailureThreshold = 3;
+
+    private static readonly TimeSpan PrimaryPause = TimeSpan.FromMinutes(1);
+
+    private readonly object _hostGate = new();
+    private int _primaryFailures;
+    private DateTimeOffset _primaryPausedUntil = DateTimeOffset.MinValue;
+
     public ArtworkUploadService(AppOptions options, Log log)
     {
         _options = options;
@@ -120,7 +131,7 @@ public sealed class ArtworkUploadService
     /// </summary>
     public void InvalidateFailures() => _cache.ClearFailures();
 
-    /// <summary>Marca una URL como comprobada en esta ejecución (no se repite el HEAD).</summary>
+    /// <summary>Marca una URL como comprobada en esta ejecución (no se repite la comprobación).</summary>
     public void MarkRevalidated(string url)
     {
         if (_revalidated.Count >= MaxRevalidatedUrls)
@@ -330,24 +341,39 @@ public sealed class ArtworkUploadService
         var mode = _options.Artwork.UploadMode.Trim().ToLowerInvariant();
 
         string? url = null;
-        try
+        var paused = IsPrimaryPaused();
+
+        if (paused)
         {
-            url = await TryUploadAsync(mode, payload, cancellationToken).ConfigureAwait(false);
+            _log.Debug("El host de portadas lleva varios fallos seguidos; se salta mientras se recupera.");
         }
-        catch (OperationCanceledException)
+        else
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Sin red, DNS caído o timeout: no es una respuesta del host, pero el host de
-            // respaldo (si es otro servicio) todavía puede servir la carátula.
-            _log.Debug($"El host principal de carátulas no respondió: {ex.Message}");
+            try
+            {
+                url = await TryUploadAsync(mode, payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Sin red, DNS caído o timeout: no es una respuesta del host, pero el host de
+                // respaldo (si es otro servicio) todavía puede servir la carátula.
+                _log.Debug($"El host principal de carátulas no respondió: {ex.Message}");
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(url))
         {
+            NotePrimarySuccess();
             return url;
+        }
+
+        if (!paused)
+        {
+            NotePrimaryFailure();
         }
 
         if (!_options.Artwork.AllowFallbackUploadHost
@@ -371,6 +397,40 @@ public sealed class ArtworkUploadService
             _log.Debug($"El host alternativo tampoco respondió: {ex.Message}");
             return null;
         }
+    }
+
+    private bool IsPrimaryPaused()
+    {
+        lock (_hostGate)
+        {
+            return DateTimeOffset.UtcNow < _primaryPausedUntil;
+        }
+    }
+
+    private void NotePrimarySuccess()
+    {
+        lock (_hostGate)
+        {
+            _primaryFailures = 0;
+            _primaryPausedUntil = DateTimeOffset.MinValue;
+        }
+    }
+
+    private void NotePrimaryFailure()
+    {
+        lock (_hostGate)
+        {
+            if (++_primaryFailures < PrimaryFailureThreshold)
+            {
+                return;
+            }
+
+            _primaryFailures = 0;
+            _primaryPausedUntil = DateTimeOffset.UtcNow + PrimaryPause;
+        }
+
+        _log.Warn(
+            $"El host de portadas falló {PrimaryFailureThreshold} veces seguidas; se deja de intentar {PrimaryPause.TotalSeconds:0} s.");
     }
 
     private Task<string?> TryUploadAsync(string mode, Payload payload, CancellationToken cancellationToken) =>

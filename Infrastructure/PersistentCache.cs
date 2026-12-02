@@ -216,7 +216,12 @@ public sealed class PersistentCache
 
             foreach (var pair in payload.Entries ?? new Dictionary<string, Entry>())
             {
-                if (!string.IsNullOrWhiteSpace(pair.Key) && pair.Value.ExpiresAt > DateTimeOffset.UtcNow)
+                // Un valor nulo en el JSON (escritura truncada de una versión anterior)
+                // reventaba aquí y el catch tiraba la caché ENTERA: se perdían todas las
+                // URLs de portada ya subidas. Ahora solo se descarta esa entrada.
+                if (!string.IsNullOrWhiteSpace(pair.Key)
+                    && pair.Value is not null
+                    && pair.Value.ExpiresAt > DateTimeOffset.UtcNow)
                 {
                     // Las cachés antiguas no guardaban CreatedAt: se deduce del TTL.
                     if (pair.Value.CreatedAt == default)

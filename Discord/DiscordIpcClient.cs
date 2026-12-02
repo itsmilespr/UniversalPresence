@@ -114,8 +114,13 @@ public sealed class DiscordIpcClient : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
 
             var ready = client._ready.Task;
-            var completed = await Task.WhenAny(ready, Task.Delay(readyTimeout, cancellationToken))
+
+            // El temporizador de la carrera se cancela al terminar: sin esto quedaba vivo
+            // hasta su vencimiento en cada intento de conexión.
+            using var readyTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var completed = await Task.WhenAny(ready, Task.Delay(readyTimeout, readyTimeoutSource.Token))
                 .ConfigureAwait(false);
+            readyTimeoutSource.Cancel();
 
             if (completed == ready && ready.Result)
             {

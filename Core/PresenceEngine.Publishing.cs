@@ -88,7 +88,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             return false;
         }
 
-                return IsProgressDesync(
+        return IsProgressDesync(
             _publishedPosition,
             _publishedAnchorAt,
             snapshot.Position,

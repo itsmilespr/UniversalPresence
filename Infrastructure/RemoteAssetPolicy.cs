@@ -13,7 +13,7 @@ public static class RemoteAssetPolicy
     /// <summary>Vida real del archivo en el host (72 h en Litterbox).</summary>
     public static readonly TimeSpan HostLifetime = TimeSpan.FromHours(72);
 
-    /// <summary>A partir de esta edad se comprueba la URL con un HEAD antes de confiar en ella.</summary>
+    /// <summary>A partir de esta edad se comprueba la URL con un GET de un byte antes de confiar en ella.</summary>
     public static readonly TimeSpan RevalidateAfter = TimeSpan.FromHours(24);
 
     /// <summary>Una URL más antigua no se usa: se sube una nueva antes de que caduque.</summary>

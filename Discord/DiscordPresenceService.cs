@@ -109,6 +109,24 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                     return true;
                 }
 
+                // Quitar la presencia también gasta uno de los cinco huecos de 20 s; sin
+                // esperarlo, el envío podía ser rechazado y la canción anterior se quedaba
+                // fija hasta el siguiente intento. Es un cambio visible: prioridad de contenido.
+                using var clearSlot = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken,
+                    superseded);
+
+                try
+                {
+                    await WaitForSendSlotAsync(PublishPriority.Content, clearSlot.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _log.Debug("Clear discarded: a newer activity arrived before it was sent.");
+                    return false;
+                }
+
                 try
                 {
                     await SendActivityAsync(null, cancellationToken).ConfigureAwait(false);
