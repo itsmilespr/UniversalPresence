@@ -42,7 +42,8 @@ lista: si Windows expone la sesión, se publica.
 - **Pausa cuidado.** La carátula nunca desaparece, la barra se congela y se puede mostrar un
   badge de pausa.
 - **Se actualiza sola.** Al arrancar y cada 6 h consulta GitHub Releases; descarga la nueva
-  versión, verifica su SHA-256 y la instala al cerrar (o al reiniciar desde el menú). Se puede
+  versión, verifica su SHA-256 (y, si el binario está firmado, su firma Authenticode) y la
+  instala al cerrar (o al reiniciar desde el menú). Se puede
   desactivar en el menú del icono. Incluye canal **beta** (con versiones de prueba) y
   **restaurar la versión anterior** con un clic si una actualización no va bien.
 - **Controles desde la bandeja.** Reproducir/pausar, siguiente y anterior se envían al
@@ -67,20 +68,21 @@ lista: si Windows expone la sesión, se publica.
 
 ## Requisitos
 
-- Windows 10 (1809 o superior) o Windows 11, **64 bits**.
+- Windows 10 (1809 o superior) o Windows 11, **x64 o ARM64**.
 - Discord abierto para que se muestre la actividad.
 - Para usar el ejecutable publicado: **nada más** (incluye el runtime de .NET 8).
 - Para compilar: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ## Instalación
 
-1. Descarga `UniversalPresence.exe` desde
+1. Descarga `UniversalPresence-Setup.exe` (recomendado) o el `UniversalPresence.exe`
+   independiente —en Windows ARM usa `UniversalPresence-arm64.exe`— desde
    [Releases](https://github.com/itsmilespr/UniversalPresence/releases/latest).
 2. Ejecútalo. Aparece en la bandeja del sistema, sin ventana principal.
 3. Reproduce música y abre Discord.
 
-No hace falta instalar nada ni ejecutar como administrador. Windows puede mostrar el aviso de
-SmartScreen porque el binario no está firmado: «Más información» → «Ejecutar de todas formas».
+El instalador es por usuario y no necesita administrador. Windows puede mostrar el aviso de
+SmartScreen cuando la release no está firmada: «Más información» → «Ejecutar de todas formas».
 
 ## Uso
 
@@ -97,6 +99,10 @@ El menú del icono de la bandeja tiene lo esencial:
 La configuración se guarda en `%APPDATA%\UniversalPresence\config.json` y se aplica en caliente
 al guardar. Todas las claves están documentadas en [TECNICO.md](TECNICO.md#configuración).
 
+**Modo portable:** deja un `config.json` junto al ejecutable y la app guarda perfiles, secretos,
+cachés, iconos e historial en esa carpeta (`data`) en lugar de `%APPDATA%` y
+`%LOCALAPPDATA%`. Útil para un USB o un equipo restringido.
+
 ## Compilar desde el código
 
 ```bash
@@ -110,7 +116,8 @@ dotnet publish UniversalPresence.csproj -c Release -r win-x64 --self-contained t
 
 El proyecto usa .NET 8 (WinForms) y **no tiene dependencias NuGet**: el protocolo IPC de
 Discord está implementado a mano. En cada push se compila con GitHub Actions y al empujar una
-etiqueta `v*` se publica la release con el `.exe` adjunto.
+etiqueta `v*` se publican los ejecutables x64 y ARM64, el instalador por usuario y las notas
+de `CHANGELOG.md`.
 
 ## Privacidad
 
@@ -133,9 +140,8 @@ desactivar en el menú del icono o con `"AutoUpdate": false`.
 
 ## Hoja de ruta
 
-- Traducir la ventana de configuración (ahora solo en español).
-- Añadir pruebas unitarias para la lógica pura de `Core/` y `Media/`.
-- Firmar el ejecutable publicado para evitar el aviso de SmartScreen.
+- Firmar los ejecutables publicados para evitar el aviso de SmartScreen (el flujo ya firma los
+dos `.exe` y el instalador cuando el certificado está configurado).
 
 ## Licencia
 

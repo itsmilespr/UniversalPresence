@@ -173,7 +173,7 @@ public sealed class SettingsForm : Form
         _tabs.TabPages.Add(MakeTab(_ui.BehaviorTab, BuildBehaviorTab()));
         _tabs.TabPages.Add(MakeTab(_ui.PausedTab, BuildPausedTab()));
         _tabs.TabPages.Add(MakeTab(_ui.PresenceTab, BuildPresenceTab()));
-        _tabs.TabPages.Add(MakeTab("Portadas", BuildArtworkTab()));
+        _tabs.TabPages.Add(MakeTab(_strings["SettingsArtworkTab"], BuildArtworkTab()));
         _tabs.TabPages.Add(MakeTab(_ui.LastFmTab, BuildLastFmTab()));
         _tabs.TabPages.Add(MakeTab(_strings["AdvancedTab"], BuildAdvancedTab()));
 
@@ -387,7 +387,7 @@ public sealed class SettingsForm : Form
 
         var hint = new Label
         {
-            Text = "Escribe el nombre del reproductor y pulsa Añadir (o Enter). Para quitarlo, selecciónalo y pulsa Quitar.",
+            Text = _strings["SettingsPlayersHint"],
             Dock = DockStyle.Top,
             AutoSize = true,
             ForeColor = Color.FromArgb(90, 90, 90),
@@ -464,7 +464,7 @@ public sealed class SettingsForm : Form
         _hideIfNoArtwork = MakeCheck(_ui.HideIfNoArtwork, _options.HideIfNoArtwork, "HideIfNoArtworkCheck");
         _startWithWindows = MakeCheck(_ui.StartWithWindows, _options.StartWithWindows, "StartWithWindowsCheck");
         _showProgress = MakeCheck(_ui.ShowProgress, _options.ShowProgress, "ShowProgressCheck");
-        _darkMode = MakeCheck("Modo oscuro (dark mode)", _options.DarkMode, "DarkModeCheck");
+        _darkMode = MakeCheck(_strings["SettingsDarkMode"], _options.DarkMode, "DarkModeCheck");
         _darkMode.CheckedChanged += (_, _) => ApplyTheme();
 
         var pauseLabel = new Label
@@ -489,7 +489,7 @@ public sealed class SettingsForm : Form
         // Idioma de la presencia y de la interfaz.
         var langLabel = new Label
         {
-            Text = "Idioma (presencia y ventana):",
+            Text = _strings["SettingsLanguageLabel"],
             AutoSize = true,
             Margin = new Padding(0, 0, 10, 4),
         };
@@ -547,12 +547,12 @@ public sealed class SettingsForm : Form
         AddRow(panel, pauseRow);
 
         // Perfiles de configuración.
-        var profileLabel = new Label { Text = "Profile:", AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
+        var profileLabel = new Label { Text = _strings["SettingsProfileLabel"], AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
         _profileBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180, Name = "ProfileBox" };
-        _newProfileName = new TextBox { Width = 140, PlaceholderText = "new profile", Name = "NewProfileBox" };
-        var switchButton = new Button { Text = "Switch", AutoSize = true, Name = "SwitchProfileButton" };
-        var newButton = new Button { Text = "New", AutoSize = true, Name = "NewProfileButton" };
-        var deleteButton = new Button { Text = "Delete", AutoSize = true, Name = "DeleteProfileButton" };
+        _newProfileName = new TextBox { Width = 140, PlaceholderText = _strings["SettingsNewProfilePlaceholder"], Name = "NewProfileBox" };
+        var switchButton = new Button { Text = _strings["SettingsProfileSwitch"], AutoSize = true, Name = "SwitchProfileButton" };
+        var newButton = new Button { Text = _strings["SettingsProfileNew"], AutoSize = true, Name = "NewProfileButton" };
+        var deleteButton = new Button { Text = _strings["SettingsProfileDelete"], AutoSize = true, Name = "DeleteProfileButton" };
 
         RefreshProfileList();
 
@@ -563,7 +563,7 @@ public sealed class SettingsForm : Form
             {
                 ReloadFromOptions();
                 _onSaved();
-                MessageBox.Show(this, $"Switched to profile '{name}'.", _ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, _strings.T("SettingsProfileSwitched", name), _ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         };
         newButton.Click += (_, _) =>
@@ -624,18 +624,18 @@ public sealed class SettingsForm : Form
 
     private Control BuildPresenceTab()
     {
-        _showOverlay = MakeCheck("Mostrar overlay flotante (now playing)", _options.ShowOverlay, "ShowOverlayCheck");
-        _gamingMode = MakeCheck("Pausar presencia en juegos a pantalla completa", _options.GamingMode, "GamingModeCheck");
-        _showTrackChangeToast = MakeCheck("Mostrar toast al cambiar de pista", _options.ShowTrackChangeToast, "ShowTrackChangeToastCheck");
-        _globalHotkeys = MakeCheck("Atajos globales (Ctrl+Alt+P / S)", _options.GlobalHotkeys, "GlobalHotkeysCheck");
-        _listeningHistory = MakeCheck("Guardar historial de escucha (history.jsonl)", _options.ListeningHistory, "ListeningHistoryCheck");
+        _showOverlay = MakeCheck(_strings["SettingsOverlayCheck"], _options.ShowOverlay, "ShowOverlayCheck");
+        _gamingMode = MakeCheck(_strings["SettingsGamingModeCheck"], _options.GamingMode, "GamingModeCheck");
+        _showTrackChangeToast = MakeCheck(_strings["SettingsTrackToastCheck"], _options.ShowTrackChangeToast, "ShowTrackChangeToastCheck");
+        _globalHotkeys = MakeCheck(_strings["SettingsHotkeysCheck"], _options.GlobalHotkeys, "GlobalHotkeysCheck");
+        _listeningHistory = MakeCheck(_strings["SettingsHistoryCheck"], _options.ListeningHistory, "ListeningHistoryCheck");
 
         _detailsTemplateBox = new TextBox { Text = _options.DetailsTemplate, Dock = DockStyle.Top, Name = "DetailsTemplateBox", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
         _stateTemplateBox = new TextBox { Text = _options.StateTemplate, Dock = DockStyle.Top, Name = "StateTemplateBox", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
         _largeTextTemplateBox = new TextBox { Text = _options.LargeTextTemplate, Dock = DockStyle.Top, Name = "LargeTextTemplateBox", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
 
         var panel = Stack();
-        var header = new Label { Text = "Funciones nuevas", AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 0, 8) };
+        var header = new Label { Text = _strings["SettingsNewFeatures"], AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 0, 8) };
         AddRow(panel, header);
         AddRow(panel, _showOverlay);
         AddRow(panel, _gamingMode);
@@ -643,11 +643,11 @@ public sealed class SettingsForm : Form
         AddRow(panel, _globalHotkeys);
         AddRow(panel, _listeningHistory);
 
-        AddRow(panel, new Label { Text = "Plantilla Details (usa {title}, {artist}, {album}, {player}):", AutoSize = true, Margin = new Padding(0, 8, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
+        AddRow(panel, new Label { Text = _strings["SettingsTemplateDetailsLabel"], AutoSize = true, Margin = new Padding(0, 8, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
         AddRow(panel, _detailsTemplateBox);
-        AddRow(panel, new Label { Text = "Plantilla State:", AutoSize = true, Margin = new Padding(0, 6, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
+        AddRow(panel, new Label { Text = _strings["SettingsTemplateStateLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
         AddRow(panel, _stateTemplateBox);
-        AddRow(panel, new Label { Text = "Plantilla Large text:", AutoSize = true, Margin = new Padding(0, 6, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
+        AddRow(panel, new Label { Text = _strings["SettingsTemplateLargeLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point) });
         AddRow(panel, _largeTextTemplateBox);
 
         // --- Textos propios de un reproductor concreto --------------------------
@@ -720,34 +720,34 @@ public sealed class SettingsForm : Form
 
     private Control BuildArtworkTab()
     {
-        _artworkEnabledCheck = MakeCheck("Leer y publicar carátulas (SMTC)", _options.Artwork.Enabled, "ArtworkEnabledCheck");
-        _iconOnlyCheck = MakeCheck("Solo icono (no subir/buscar portadas)", _options.Artwork.IconOnly, "IconOnlyCheck");
+        _artworkEnabledCheck = MakeCheck(_strings["SettingsArtworkReadCheck"], _options.Artwork.Enabled, "ArtworkEnabledCheck");
+        _iconOnlyCheck = MakeCheck(_strings["SettingsIconOnlyCheck"], _options.Artwork.IconOnly, "IconOnlyCheck");
         _optimizeUploads = MakeCheck(_strings["OptimizeUploads"], _options.Artwork.OptimizeUploads, "OptimizeUploadsCheck");
         _fallbackHost = MakeCheck(_strings["FallbackHost"], _options.Artwork.AllowFallbackUploadHost, "FallbackHostCheck");
 
-        var modeLabel = new Label { Text = "Modo de portada:", AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
+        var modeLabel = new Label { Text = _strings["SettingsArtworkModeLabel"], AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
         _artworkModeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Name = "ArtworkModeBox" };
         foreach (var m in new[] { "Auto", "ExternalUrl", "Lookup", "DiscordAsset", "None" }) _artworkModeBox.Items.Add(m);
         _artworkModeBox.SelectedItem = _options.Artwork.Mode;
         if (_artworkModeBox.SelectedIndex < 0) _artworkModeBox.SelectedIndex = 0;
 
-        var uploadLabel = new Label { Text = "Modo de subida:", AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
+        var uploadLabel = new Label { Text = _strings["SettingsUploadModeLabel"], AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
         _uploadModeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Name = "UploadModeBox" };
         foreach (var m in new[] { "None", "Catbox", "Imgur", "SelfHosted" }) _uploadModeBox.Items.Add(m);
         _uploadModeBox.SelectedItem = _options.Artwork.UploadMode;
         if (_uploadModeBox.SelectedIndex < 0) _uploadModeBox.SelectedIndex = 0;
 
-        _uploadUrlBox = new TextBox { Text = _options.Artwork.UploadUrl, Dock = DockStyle.Top, Name = "UploadUrlBox", PlaceholderText = "https://tu-host/covers" };
-        _uploadApiKeyBox = new TextBox { Text = _options.Artwork.UploadApiKey, Dock = DockStyle.Top, Name = "UploadApiKeyBox", PlaceholderText = "token / Client-ID" };
+        _uploadUrlBox = new TextBox { Text = _options.Artwork.UploadUrl, Dock = DockStyle.Top, Name = "UploadUrlBox", PlaceholderText = _strings["SettingsUploadUrlPlaceholder"] };
+        _uploadApiKeyBox = new TextBox { Text = _options.Artwork.UploadApiKey, Dock = DockStyle.Top, Name = "UploadApiKeyBox", PlaceholderText = _strings["SettingsUploadKeyPlaceholder"] };
 
-        _button1LabelBox = new TextBox { Text = _options.Button1Label, Dock = DockStyle.Top, Name = "Button1LabelBox", PlaceholderText = "Etiqueta botón 1 (vacío = Descargar)" };
-        _button1UrlBox = new TextBox { Text = _options.Button1Url, Dock = DockStyle.Top, Name = "Button1UrlBox", PlaceholderText = "URL botón 1" };
-        _button2LabelBox = new TextBox { Text = _options.Button2Label, Dock = DockStyle.Top, Name = "Button2LabelBox", PlaceholderText = "Etiqueta botón 2 (vacío = Cómo funciona)" };
-        _button2UrlBox = new TextBox { Text = _options.Button2Url, Dock = DockStyle.Top, Name = "Button2UrlBox", PlaceholderText = "URL botón 2" };
+        _button1LabelBox = new TextBox { Text = _options.Button1Label, Dock = DockStyle.Top, Name = "Button1LabelBox", PlaceholderText = _strings["SettingsButton1LabelPlaceholder"] };
+        _button1UrlBox = new TextBox { Text = _options.Button1Url, Dock = DockStyle.Top, Name = "Button1UrlBox", PlaceholderText = _strings["SettingsButton1UrlPlaceholder"] };
+        _button2LabelBox = new TextBox { Text = _options.Button2Label, Dock = DockStyle.Top, Name = "Button2LabelBox", PlaceholderText = _strings["SettingsButton2LabelPlaceholder"] };
+        _button2UrlBox = new TextBox { Text = _options.Button2Url, Dock = DockStyle.Top, Name = "Button2UrlBox", PlaceholderText = _strings["SettingsButton2UrlPlaceholder"] };
 
-        var daysLabel = new Label { Text = "Retención historial (días, 0 = sin límite):", AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
+        var daysLabel = new Label { Text = _strings["SettingsHistoryDaysLabel"], AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
         _historyDaysBox = new NumericUpDown { Minimum = 0, Maximum = 3650, Value = Math.Clamp(_options.ListeningHistoryRetentionDays, 0, 3650), Width = 80, Name = "HistoryDaysBox" };
-        var entriesLabel = new Label { Text = "Entradas máximas (0 = sin límite):", AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
+        var entriesLabel = new Label { Text = _strings["SettingsHistoryEntriesLabel"], AutoSize = true, Margin = new Padding(0, 8, 10, 4) };
         _historyEntriesBox = new NumericUpDown { Minimum = 0, Maximum = 100000, Value = Math.Clamp(_options.ListeningHistoryMaxEntries, 0, 100000), Width = 90, Name = "HistoryEntriesBox" };
 
         var panel = Stack();
@@ -757,16 +757,16 @@ public sealed class SettingsForm : Form
         AddRow(panel, _artworkModeBox);
         AddRow(panel, uploadLabel);
         AddRow(panel, _uploadModeBox);
-        AddRow(panel, new Label { Text = "URL del host propio:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsUploadUrlLabel"], AutoSize = true, Margin = new Padding(0, 8, 0, 2) });
         AddRow(panel, _uploadUrlBox);
-        AddRow(panel, new Label { Text = "Token / Client-ID:", AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsUploadKeyLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
         AddRow(panel, _uploadApiKeyBox);
         AddRow(panel, _optimizeUploads);
         AddRow(panel, _fallbackHost);
-        AddRow(panel, new Label { Text = "Botón 1:", AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point) });
+        AddRow(panel, new Label { Text = _strings["SettingsButton1Heading"], AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point) });
         AddRow(panel, _button1LabelBox);
         AddRow(panel, _button1UrlBox);
-        AddRow(panel, new Label { Text = "Botón 2:", AutoSize = true, Margin = new Padding(0, 8, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point) });
+        AddRow(panel, new Label { Text = _strings["SettingsButton2Heading"], AutoSize = true, Margin = new Padding(0, 8, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point) });
         AddRow(panel, _button2LabelBox);
         AddRow(panel, _button2UrlBox);
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 8, 0, 0) };
@@ -782,19 +782,19 @@ public sealed class SettingsForm : Form
     {
         _lastFmApiKeyBox = new TextBox { Text = _options.LastFmApiKey, Dock = DockStyle.Top, Name = "LastFmApiKeyBox", PlaceholderText = "API key", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
         _lastFmSecretBox = new TextBox { Text = _options.LastFmSecret, Dock = DockStyle.Top, Name = "LastFmSecretBox", PlaceholderText = "Shared secret", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
-        _lastFmUserBox = new TextBox { Text = _options.LastFmUser, Dock = DockStyle.Top, Name = "LastFmUserBox", PlaceholderText = "Usuario", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
+        _lastFmUserBox = new TextBox { Text = _options.LastFmUser, Dock = DockStyle.Top, Name = "LastFmUserBox", PlaceholderText = _strings["SettingsLastFmUserPlaceholder"], Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
         _lastFmSessionKeyBox = new TextBox { Text = _options.LastFmSessionKey, Dock = DockStyle.Top, Name = "LastFmSessionKeyBox", PlaceholderText = "Session key", Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point) };
 
         var panel = Stack();
-        var header = new Label { Text = "Last.fm (scrobbling)", AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 0, 8) };
+        var header = new Label { Text = _strings["SettingsLastFmHeading"], AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 0, 8) };
         AddRow(panel, header);
-        AddRow(panel, new Label { Text = "API key:", AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsLastFmApiKeyLabel"], AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
         AddRow(panel, _lastFmApiKeyBox);
-        AddRow(panel, new Label { Text = "Shared secret:", AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsLastFmSecretLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
         AddRow(panel, _lastFmSecretBox);
-        AddRow(panel, new Label { Text = "Usuario:", AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsLastFmUserLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
         AddRow(panel, _lastFmUserBox);
-        AddRow(panel, new Label { Text = "Session key:", AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
+        AddRow(panel, new Label { Text = _strings["SettingsLastFmSessionLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
         AddRow(panel, _lastFmSessionKeyBox);
 
         _lastFmNowPlayingBox = MakeCheck(_strings["LastFmNowPlaying"], _options.LastFmNowPlaying, "LastFmNowPlayingCheck");
@@ -1754,7 +1754,7 @@ public sealed class SettingsForm : Form
         _tabs.TabPages.Add(MakeTab(_ui.BehaviorTab, BuildBehaviorTab()));
         _tabs.TabPages.Add(MakeTab(_ui.PausedTab, BuildPausedTab()));
         _tabs.TabPages.Add(MakeTab(_ui.PresenceTab, BuildPresenceTab()));
-        _tabs.TabPages.Add(MakeTab("Portadas", BuildArtworkTab()));
+        _tabs.TabPages.Add(MakeTab(_strings["SettingsArtworkTab"], BuildArtworkTab()));
         _tabs.TabPages.Add(MakeTab(_ui.LastFmTab, BuildLastFmTab()));
         _tabs.TabPages.Add(MakeTab(_strings["AdvancedTab"], BuildAdvancedTab()));
         if (index >= 0 && index < _tabs.TabPages.Count) _tabs.SelectedIndex = index;

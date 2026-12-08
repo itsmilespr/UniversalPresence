@@ -939,6 +939,14 @@ public sealed class TrayApplicationContext : ApplicationContext
             // Sin esto, `--status` seguía mostrando la última canción después de cerrar.
             try { File.Delete(Path.Combine(AppOptions.LocalDataDirectory, "status.txt")); } catch { }
 
+            // Un cierre ordenado antes del minuto de gracia también confirma el arranque,
+            // salvo que esté a punto de aplicarse una actualización (esa marca es la que
+            // protege el arranque de la versión nueva).
+            if (!_updater.HasDownloadedUpdate)
+            {
+                UpdateService.ConfirmStartup(_log);
+            }
+
             // Cualquier cierre ordenado instala la actualización descargada: el script
             // espera a que este proceso desaparezca antes de reemplazar el .exe.
             if (_updater.HasDownloadedUpdate)

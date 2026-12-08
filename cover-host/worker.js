@@ -83,17 +83,37 @@ export default {
       });
 
       try {
-        // Las claves se guardan sin prefijo (`<uuid>.png`), así que listar por "covers/"
-        // no encontraba nunca nada y la purga no borraba jamás: el bucket crecía sin fin.
-        // Se lista el bucket completo y se conservan los 1000 objetos más recientes.
-        const listed = await env.FILES.list({ limit: 1000 });
-        if (listed.objects.length >= 1000) {
-          const oldest = listed.objects
-            .slice()
+        // Purga por fecha real, no por el orden de una sola página. Las claves son UUID,
+        // así que una página de 1000 no está ordenada por antigüedad y borrar sus
+        // "primeras" podía eliminar portadas recién subidas. Se recorren todas las
+        // páginas (el listado de R2 tiene un tope de 1000 por llamada) y se conservan
+        // las 1000 más recientes. Solo hay varias páginas cuando el bucket supera las
+        // 1000, y tras cada purga baja de ese umbral, así que el coste es esporádico.
+        const MAX_COVERS = 1000;
+        const objects = [];
+        let cursor;
+
+        do {
+          const page = await env.FILES.list({
+            limit: 1000,
+            ...(cursor ? { cursor } : {}),
+          });
+
+          objects.push(...page.objects);
+          cursor = page.truncated ? page.cursor : undefined;
+
+          // Tope de seguridad: 10 000 objetos por purga.
+          if (objects.length >= 10000) break;
+        } while (cursor);
+
+        if (objects.length > MAX_COVERS) {
+          const excess = Math.min(100, objects.length - MAX_COVERS);
+          const oldest = objects
             .sort((a, b) => (a.uploaded?.getTime?.() ?? 0) - (b.uploaded?.getTime?.() ?? 0))
-            .slice(0, 100);
+            .slice(0, excess);
+
           await Promise.all(oldest.map((o) => env.FILES.delete(o.key)));
-          console.log(`Purgadas ${oldest.length} portada(s) antiguas; quedan ${listed.objects.length - oldest.length}.`);
+          console.log(`Purgadas ${oldest.length} portada(s) antiguas; quedan ${objects.length - oldest.length}.`);
         }
       } catch {}
 

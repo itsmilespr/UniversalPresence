@@ -181,9 +181,9 @@ internal static class Program
 
         using var context = new TrayApplicationContext(options, log, cli.Settings);
 
-        // La ventana y el motor ya se construyeron: si la actualización tocaba este arranque,
-        // queda confirmada y se deja de vigilar el rollback.
-        UpdateService.ConfirmStartup(log);
+        // La actualización se confirma tras un minuto estable, no al crear la ventana: si la
+        // versión nueva falla a los pocos segundos, el siguiente arranque restaura la anterior.
+        UpdateService.ScheduleStartupConfirmation(log, TimeSpan.FromSeconds(60));
 
         Application.Run(context);
 

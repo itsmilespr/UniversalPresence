@@ -175,7 +175,7 @@ primer arranque y se aplica en caliente al guardar desde la ventana de configura
 | `PauseAssetKey` / `AppIconAssetKey` / `PlayerAssetKey` | `""` | Assets subidos en el portal de Discord. |
 | `Artwork.Mode` | `"Auto"` | `Auto`, `ExternalUrl`, `Lookup`, `DiscordAsset` o `None`. |
 | `Artwork.UploadMode` | `"Catbox"` | `Catbox` (Litterbox, sin clave), `Imgur`, `SelfHosted` (host propio permanente) o `None`. |
-| `Artwork.UploadApiKey` | `""` | Client-ID de Imgur o token del host propio. |
+| `Artwork.UploadApiKey` | `""` | Client-ID de Imgur o token del host propio. Se guarda cifrado con DPAPI en `secrets.dpapi.json`, nunca en `config.json`. |
 | `Artwork.UploadUrl` | `""` | URL base del host propio de carátulas (SelfHosted). |
 | `Artwork.ExternalUrlBase` | `""` | Base HTTPS propia para servir las carátulas. |
 | `Artwork.FallbackAssetKey` | `""` | Asset de respaldo sin portada. |
@@ -194,6 +194,12 @@ primer arranque y se aplica en caliente al guardar desde la ventana de configura
 | `ListeningHistory` | `true` | Guarda el historial local de escucha. |
 | `ListeningHistoryRetentionDays` / `ListeningHistoryMaxEntries` | `90` / `5000` | Retención del historial antes de recortar. |
 | `LogLevel` | `"Info"` | `Debug`, `Info`, `Warn` o `Error`. |
+
+### Modo portable
+
+Si hay un `config.json` junto al `.exe`, la app usa ese archivo y guarda perfiles, secretos,
+cachés, iconos e historial en la subcarpeta `data` del propio ejecutable. No toca `%APPDATA%`
+ni `%LOCALAPPDATA%`. Sin ese archivo, todo vive en las carpetas del usuario como siempre.
 
 Variables de entorno:
 
@@ -226,12 +232,14 @@ Registro: `%LOCALAPPDATA%\UniversalPresence\logs\presence.log` (rotación a 2 MB
 - Algunos reproductores no exponen carátula o duración por SMTC; se muestran los campos que sí
   ofrecen.
 - Las carátulas subidas a Litterbox caducan a las 72 h; la URL se renueva al fallar.
-- El ejecutable no está firmado: SmartScreen puede avisar la primera vez.
+- El ejecutable solo se firma cuando el repositorio tiene el certificado en Secrets; sin él,
+  SmartScreen puede avisar la primera vez.
 - El contador de repeticiones se guarda en memoria, no entre sesiones.
 
 ## 10. Publicación
 
 - `.github/workflows/build.yml` compila en cada push a `main` y en cada pull request.
-- `.github/workflows/release.yml` se dispara con una etiqueta `v*`, publica el `.exe`
-  autocontenido y crea la release.
+- `.github/workflows/release.yml` se dispara con una etiqueta `v*`, publica los `.exe`
+  autocontenidos de x64 y ARM64, compila el instalador con Inno Setup y crea la release con
+  las notas extraídas de `CHANGELOG.md`.
 - La web (`docs/`) se publica con GitHub Pages desde la rama `main`, carpeta `/docs`.

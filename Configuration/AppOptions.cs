@@ -386,11 +386,21 @@ public sealed class AppOptions
         }
     }
 
+    /// <summary>
+    /// Modo portable: el usuario dejó un config.json junto al .exe. Entonces la
+    /// configuración, los perfiles, secretos, cachés e historial viven en esa carpeta
+    /// (datos en `data\`) y no se toca %APPDATA% ni %LOCALAPPDATA%.
+    /// </summary>
+    public static bool IsPortable { get; } =
+        File.Exists(Path.Combine(AppContext.BaseDirectory, "config.json"));
+
     [JsonIgnore]
-    public static string DefaultConfigPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        AppFolderName,
-        "config.json");
+    public static string DefaultConfigPath { get; } = IsPortable
+        ? Path.Combine(AppContext.BaseDirectory, "config.json")
+        : Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            AppFolderName,
+            "config.json");
 
     public static AppOptions Load(CliOptions cli)
     {
@@ -406,6 +416,7 @@ public sealed class AppOptions
         string legacyLastFmApi = "";
         string legacyLastFmSecret = "";
         string legacyLastFmSession = "";
+        string legacyArtworkToken = "";
         int legacyVersion = 0;
 
         try
@@ -424,6 +435,7 @@ public sealed class AppOptions
                     legacyLastFmApi = GetString(root, "lastFmApiKey");
                     legacyLastFmSecret = GetString(root, "lastFmSecret");
                     legacyLastFmSession = GetString(root, "lastFmSessionKey");
+                    legacyArtworkToken = GetNestedString(root, "Artwork", "UploadApiKey");
                     if (root.TryGetProperty("configVersion", out var versionElement)
                         && versionElement.ValueKind == JsonValueKind.Number)
                     {
@@ -513,6 +525,14 @@ public sealed class AppOptions
         if (string.IsNullOrWhiteSpace(options.LastFmSecret)) options.LastFmSecret = legacyLastFmSecret;
         if (string.IsNullOrWhiteSpace(options.LastFmSessionKey)) options.LastFmSessionKey = legacyLastFmSession;
 
+        // El token del host de portadas también pasa al almacén DPAPI; si venía en claro
+        // en el config antiguo se lee de ahí una vez y se reescribe protegido al guardar.
+        options.Artwork ??= new ArtworkOptions();
+        if (string.IsNullOrWhiteSpace(options.Artwork.UploadApiKey))
+        {
+            options.Artwork.UploadApiKey = legacyArtworkToken;
+        }
+
         // Migraciones por versión.
         if (legacyVersion < 3)
         {
@@ -525,7 +545,8 @@ public sealed class AppOptions
             && !File.Exists(Path.Combine(AppContext.BaseDirectory, "config.json"))
             && (legacyDiscordAccess.Length > 0 || legacyDiscordRefresh.Length > 0
                 || legacyDiscordSecret.Length > 0 || legacyLastFmApi.Length > 0
-                || legacyLastFmSecret.Length > 0 || legacyLastFmSession.Length > 0))
+                || legacyLastFmSecret.Length > 0 || legacyLastFmSession.Length > 0
+                || legacyArtworkToken.Length > 0))
         {
             // El config.json antiguo contenía secretos en claro: se reescribe sin ellos.
             try { options.Save(); } catch { }
@@ -876,6 +897,28 @@ public sealed class AppOptions
         return element.GetString() ?? "";
     }
 
+    /// <summary>Lee una cadena de un objeto anidado sin depender de mayúsculas.</summary>
+    private static string GetNestedString(JsonElement root, string parent, string name)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty(parent, out var section)
+            || section.ValueKind != JsonValueKind.Object)
+        {
+            return "";
+        }
+
+        foreach (var property in section.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.String)
+            {
+                return property.Value.GetString() ?? "";
+            }
+        }
+
+        return "";
+    }
+
     private void SaveSecrets()
     {
         try
@@ -894,6 +937,7 @@ public sealed class AppOptions
                 ["lastFmApiKey"] = SecretProtector.Protect(LastFmApiKey),
                 ["lastFmSecret"] = SecretProtector.Protect(LastFmSecret),
                 ["lastFmSessionKey"] = SecretProtector.Protect(LastFmSessionKey),
+                ["artworkUploadApiKey"] = SecretProtector.Protect(Artwork?.UploadApiKey ?? ""),
             };
 
             File.WriteAllText(
@@ -925,6 +969,12 @@ public sealed class AppOptions
             options.LastFmApiKey = SecretProtector.Unprotect(GetString(root, "lastFmApiKey"));
             options.LastFmSecret = SecretProtector.Unprotect(GetString(root, "lastFmSecret"));
             options.LastFmSessionKey = SecretProtector.Unprotect(GetString(root, "lastFmSessionKey"));
+
+            var artworkToken = SecretProtector.Unprotect(GetString(root, "artworkUploadApiKey"));
+            if (!string.IsNullOrEmpty(artworkToken) && options.Artwork is not null)
+            {
+                options.Artwork.UploadApiKey = artworkToken;
+            }
         }
         catch
         {
@@ -932,9 +982,11 @@ public sealed class AppOptions
         }
     }
 
-    public static string LocalDataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        AppFolderName);
+    public static string LocalDataDirectory => IsPortable
+        ? Path.Combine(AppContext.BaseDirectory, "data")
+        : Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppFolderName);
 }
 
 public sealed class ArtworkOptions
@@ -971,7 +1023,11 @@ public sealed class ArtworkOptions
     /// </summary>
     public string UploadMode { get; set; } = "Catbox";
 
-    /// <summary>Imgur Client-ID used for anonymous uploads. Ignored by Catbox.</summary>
+    /// <summary>
+    /// Imgur Client-ID or self-hosted upload token. Never serialized in config.json: se
+    /// guarda protegido con DPAPI junto al resto de credenciales (secrets.dpapi.json).
+    /// </summary>
+    [JsonIgnore]
     public string UploadApiKey { get; set; } = "";
 
     /// <summary>

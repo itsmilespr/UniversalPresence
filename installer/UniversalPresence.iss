@@ -1,8 +1,13 @@
 #define MyAppName "Universal Presence"
-#define MyAppVersion "1.11.1"
+#define MyAppVersion "1.12.0"
 #define MyAppPublisher "itsmilespr"
 #define MyAppURL "https://github.com/itsmilespr/UniversalPresence"
 #define MyAppExeName "UniversalPresence.exe"
+
+; Carpeta del .exe publicado. En CI se pasa con /DBuildDir=..\dist.
+#ifndef BuildDir
+  #define BuildDir "..\publish"
+#endif
 
 [Setup]
 AppId={{8F2A9C1D-4B6E-4F2A-9C1D-4B6E4F2A9C1D}
@@ -12,25 +17,37 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}/releases
-DefaultDirName={autopf}\{#MyAppName}
+; Sin administrador: el README promete que la app no lo necesita y el instalador
+; tampoco debe pedirlo para escribir en Program Files.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
 OutputDir=..\publish-installer
 OutputBaseFilename=UniversalPresence-Setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; Cierra la app en marcha (Restart Manager) para poder reemplazar el .exe. El
+; actualizador interno espera a que cierre por su cuenta; el instalador no.
+CloseApplications=yes
+RestartApplications=no
+SetupIconFile=..\app.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "autostart"; Description: "Start with Windows"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutoStartProgram,{#MyAppName}}"; GroupDescription: "{cm:AutoStartProgramGroupDescription}"; Flags: unchecked
 
 [Files]
-Source: "..\publish\UniversalPresence.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BuildDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

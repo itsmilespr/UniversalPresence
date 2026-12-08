@@ -22,13 +22,34 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Publicar ejecutable autocontenido
+      - name: Publicar ejecutable x64
         run: >
           dotnet publish UniversalPresence.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true
           -p:DebugType=None -p:DebugSymbols=false -o dist
 
-      - name: Firmar el ejecutable (opcional)
+      - name: Publicar ejecutable ARM64
+        run: >
+          dotnet publish UniversalPresence.csproj -c Release -r win-arm64
+          --self-contained true -p:PublishSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false -o dist-arm64
+
+      - name: Compilar el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe no está disponible.' }
+
+          & $iscc "/DBuildDir=..\dist" "installer\UniversalPresence.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falló con código $LASTEXITCODE" }
+          if (-not (Test-Path "publish-installer\UniversalPresence-Setup.exe")) {
+            throw 'El instalador no se generó.'
+          }
+
+      - name: Firmar los binarios (opcional)
         if: env.HAS_SIGNING == 'true'
         shell: pwsh
         env:
@@ -42,18 +63,59 @@ jobs:
             Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $signtool) { throw 'signtool.exe no está disponible en el runner.' }
 
-          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PFX_PASSWORD `
-            /tr http://timestamp.digicert.com /td SHA256 dist/UniversalPresence.exe
-          if ($LASTEXITCODE -ne 0) { throw "signtool falló con código $LASTEXITCODE" }
+          $files = @(
+            'dist/UniversalPresence.exe',
+            'dist-arm64/UniversalPresence.exe',
+            'publish-installer/UniversalPresence-Setup.exe'
+          )
+
+          foreach ($file in $files) {
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PFX_PASSWORD `
+              /tr http://timestamp.digicert.com /td SHA256 $file
+            if ($LASTEXITCODE -ne 0) { throw "signtool falló con código $LASTEXITCODE en $file" }
+          }
 
           Remove-Item $pfx -Force
 
-      - name: Crear la release con el .exe
+      - name: Crear la release con los binarios
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          gh release create $tag dist/UniversalPresence.exe `
-            --title "Universal Presence $tag" `
-            --generate-notes
+          $version = $tag.TrimStart('v')
+          $prefix = "## [$version]"
+          $lines = Get-Content CHANGELOG.md
+          $start = -1
+
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i].StartsWith($prefix)) { $start = $i; break }
+          }
+
+          $assets = @(
+            'dist/UniversalPresence.exe',
+            'dist-arm64/UniversalPresence.exe#UniversalPresence-arm64.exe',
+            'publish-installer/UniversalPresence-Setup.exe'
+          )
+
+          if ($start -ge 0) {
+            $body = @()
+            for ($i = $start; $i -lt $lines.Count; $i++) {
+              if ($i -gt $start -and $lines[$i].StartsWith('## [')) { break }
+              $body += $lines[$i]
+            }
+
+            $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+            $body -join "`n" | Set-Content -Path $notes -Encoding utf8
+
+            gh release create $tag @assets `
+              --title "Universal Presence $tag" `
+              --notes-file $notes
+          }
+          else {
+            gh release create $tag @assets `
+              --title "Universal Presence $tag" `
+              --generate-notes
+          }
+
+          if ($LASTEXITCODE -ne 0) { throw "gh release create falló con código $LASTEXITCODE" }

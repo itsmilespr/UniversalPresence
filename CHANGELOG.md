@@ -4,6 +4,36 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.12.0] - 2026-12-08
+
+### Added
+- El instalador se compila y se publica con cada release, se instala por usuario (sin pedir
+  administrador), cierra la app en marcha antes de reemplazar el `.exe` y está disponible en
+  español e inglés. Antes solo existía en el repositorio y su versión se quedaba atrás.
+- Build nativo para **Windows ARM64** (`UniversalPresence-arm64.exe`); la app elige el binario
+  de su arquitectura al actualizarse.
+- **Modo portable**: con un `config.json` junto al `.exe`, perfiles, secretos, cachés, iconos
+  e historial se guardan en la subcarpeta `data` dentro de esa carpeta y no se toca `%APPDATA%` ni
+  `%LOCALAPPDATA%`.
+- La actualización firmada se valida también con `WinVerifyTrust`: además del SHA-256 y la
+  cadena del certificado, se comprueba que el contenido no cambió después de firmar.
+- Notas de release extraídas de este CHANGELOG en lugar de la lista automática de commits.
+- Pruebas para la firma de actualizaciones, las políticas de caducidad de portadas y el
+  despertar del publicador (60 en total).
+
+### Changed
+- La ventana de Ajustes está traducida al inglés (etiquetas, botones, placeholders y mensajes);
+  el inglés es el idioma por defecto de la interfaz.
+- El rollback de una actualización se confirma tras un minuto estable (o al cerrar de forma
+  ordenada), no al crear la ventana: un fallo a los pocos segundos también vuelve atrás.
+- El token del host de portadas se guarda cifrado con DPAPI junto al resto de credenciales,
+  nunca en claro en `config.json`. Los valores antiguos se migran solos al guardar.
+
+### Fixed
+- La purga del host de portadas recorre todas las páginas del bucket y borra por fecha real
+  de subida; antes podía eliminar portadas recientes porque una sola página de claves UUID no
+  está ordenada por antigüedad.
+
 ## [1.11.1] - 2026-12-08
 
 ### Fixed

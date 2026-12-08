@@ -124,6 +124,84 @@ public sealed class ReleaseHardeningTests
     }
 
     [Fact]
+    public void SignedWindowsBinaryIsAccepted()
+    {
+        var path = Path.Combine(Environment.SystemDirectory, "Windows.Media.dll");
+
+        Assert.True(File.Exists(path), "Windows.Media.dll no existe en este sistema.");
+        Assert.Equal(UpdateSignature.Status.Valid, UpdateSignature.Check(path));
+    }
+
+    [Fact]
+    public void ModifiedSignedFileIsRejected()
+    {
+        var source = Path.Combine(Environment.SystemDirectory, "Windows.Media.dll");
+        var copy = Path.Combine(Path.GetTempPath(), "up-tampered-" + Guid.NewGuid().ToString("N") + ".dll");
+
+        try
+        {
+            File.Copy(source, copy);
+            var bytes = File.ReadAllBytes(copy);
+            bytes[bytes.Length / 2] ^= 0xFF;
+            File.WriteAllBytes(copy, bytes);
+
+            Assert.Equal(UpdateSignature.Status.Invalid, UpdateSignature.Check(copy));
+        }
+        finally
+        {
+            try { File.Delete(copy); } catch { }
+        }
+    }
+
+    [Fact]
+    public void UnsignedFileIsReportedAsUnsigned()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "up-unsigned-" + Guid.NewGuid().ToString("N") + ".exe");
+
+        try
+        {
+            File.WriteAllBytes(path, new byte[] { 0x4D, 0x5A, 0x00, 0x00 });
+            Assert.Equal(UpdateSignature.Status.Unsigned, UpdateSignature.Check(path));
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TemporaryHostsExpireSoonerThanPermanentOnes()
+    {
+        const string Litterbox = "https://litterbox.catbox.moe/resources/internals/a.jpg";
+        const string SelfHosted = "https://covers.example.com/a.jpg";
+
+        Assert.True(RemoteAssetPolicy.IsExpiringHost(Litterbox));
+        Assert.False(RemoteAssetPolicy.IsExpiringHost(SelfHosted));
+
+        Assert.True(RemoteAssetPolicy.MaxReuseAgeFor(Litterbox) < RemoteAssetPolicy.LifetimeFor(Litterbox));
+        Assert.True(RemoteAssetPolicy.LifetimeFor(SelfHosted) > RemoteAssetPolicy.LifetimeFor(Litterbox));
+    }
+
+    [Fact]
+    public async Task ChangeSignalWakesTheWaiterWithoutWaitingForTheTimeout()
+    {
+        var signal = new ChangeSignal();
+        var wait = signal.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        signal.Set();
+
+        Assert.True(await wait);
+    }
+
+    [Fact]
+    public async Task ChangeSignalReportsATimeoutWhenNothingChanges()
+    {
+        var signal = new ChangeSignal();
+
+        Assert.False(await signal.WaitAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None));
+    }
+
+    [Fact]
     public void ListeningHistoryTrimsOnlyAfterCrossingTheLimit()
     {
         var directory = Path.Combine(Path.GetTempPath(), "up-tests-" + Guid.NewGuid().ToString("N"));

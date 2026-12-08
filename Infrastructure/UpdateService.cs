@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using UniversalPresence.Configuration;
@@ -22,6 +23,7 @@ public sealed class UpdateService : IDisposable
     private const string Owner = "itsmilespr";
     private const string Repo = "UniversalPresence";
     private const string AssetName = "UniversalPresence.exe";
+    private const string Arm64AssetName = "UniversalPresence-arm64.exe";
     private const long MinExpectedBytes = 20 * 1024 * 1024;
 
     private static readonly HttpClient Http = CreateClient();
@@ -114,7 +116,14 @@ public sealed class UpdateService : IDisposable
     }
 
     private UpdateInfo? ParseRelease(JsonElement root) =>
-        ParseReleaseCore(root, CurrentVersion, AssetName, _log);
+        ParseReleaseCore(root, CurrentVersion, AssetNameForThisProcess, _log);
+
+    /// <summary>
+    /// La release publica un binario nativo para ARM64 además del x64. Si la app corre en
+    /// ARM64 debe descargar ese y no el x64, que funcionaría por emulación pero pesa más.
+    /// </summary>
+    private static string AssetNameForThisProcess =>
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? Arm64AssetName : AssetName;
 
     /// <summary>Parser puro, separado de la red para poder probarlo con JSON de ejemplo.</summary>
     internal static UpdateInfo? ParseReleaseCore(
@@ -330,6 +339,28 @@ public sealed class UpdateService : IDisposable
 
         ClearPending();
         return false;
+    }
+
+    /// <summary>
+    /// Confirma el arranque pasado un margen, no en el instante en que se crea la ventana:
+    /// una versión que arranca y falla a los pocos segundos también debe volver atrás. Si
+    /// el proceso cierra antes, el cierre ordenado confirma por su cuenta.
+    /// </summary>
+    public static void ScheduleStartupConfirmation(Log log, TimeSpan delay)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay).ConfigureAwait(false);
+            }
+            catch
+            {
+                return;
+            }
+
+            ConfirmStartup(log);
+        });
     }
 
     /// <summary>Confirma que la versión nueva arrancó bien (borra la marca de rollback).</summary>

@@ -42,7 +42,8 @@ if Windows exposes the session, it is published.
 - **Careful pause.** The cover never disappears, the bar freezes and an optional pause badge
   can be shown.
 - **Self-updating.** Checks GitHub Releases on startup and every 6 h; downloads the new build,
-  verifies its SHA-256 and installs it on exit (or immediately from the menu). Can be disabled
+  verifies its SHA-256 (and, when the build is signed, its Authenticode signature) and
+  installs it on exit (or immediately from the menu). Can be disabled
   from the tray menu. Optional **beta** channel (includes pre-releases) and a one-click
   **restore of the previous version** if an update does not behave.
 - **Player controls from the tray.** Play/pause, next and previous are forwarded to the active
@@ -66,20 +67,21 @@ if Windows exposes the session, it is published.
 
 ## Requirements
 
-- Windows 10 (1809 or later) or Windows 11, **64-bit**.
+- Windows 10 (1809 or later) or Windows 11, **x64 or ARM64**.
 - Discord running for the activity to appear.
 - To use the published executable: **nothing else** (the .NET 8 runtime is bundled).
 - To build: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ## Installation
 
-1. Download `UniversalPresence.exe` from
+1. Download `UniversalPresence-Setup.exe` (recommended) or the standalone
+   `UniversalPresence.exe` — on Windows on ARM use `UniversalPresence-arm64.exe` — from
    [Releases](https://github.com/itsmilespr/UniversalPresence/releases/latest).
 2. Run it. It appears in the notification area, with no main window.
 3. Play music and open Discord.
 
-Nothing to install and no administrator rights are needed. Windows may show a SmartScreen
-warning because the binary is not code-signed: “More info” → “Run anyway”.
+The installer is per-user and needs no administrator rights. Windows may show a SmartScreen
+warning when a release is not code-signed: “More info” → “Run anyway”.
 
 ## Usage
 
@@ -96,8 +98,9 @@ The tray menu has the essentials:
 Settings are stored in `%APPDATA%\UniversalPresence\config.json` and applied live when saved.
 Every key is documented in [TECNICO.md](TECNICO.md#configuración) (Spanish).
 
-> The settings window itself is currently in Spanish. The text published to Discord, the
-> activity buttons and the README are localized; the UI translation is the next step.
+**Portable mode:** place a `config.json` next to the executable and the app keeps profiles,
+secrets, caches, icons and history in that folder (`data`) instead of `%APPDATA%` and
+`%LOCALAPPDATA%`. Useful for a USB stick or a locked-down machine.
 
 ## Build from source
 
@@ -112,7 +115,8 @@ dotnet publish UniversalPresence.csproj -c Release -r win-x64 --self-contained t
 
 The project uses .NET 8 (WinForms) and has **no NuGet dependencies**: the Discord IPC protocol
 is implemented by hand. Every push is built with GitHub Actions, and pushing a `v*` tag
-publishes the release with the `.exe` attached.
+publishes the x64 and ARM64 executables, the per-user installer and the notes from
+`CHANGELOG.md`.
 
 ## Privacy
 
@@ -132,14 +136,13 @@ disabled from the tray menu or with `"AutoUpdate": false`.
   changed in “Ignored players”.
 - Some players do not expose cover art or duration over SMTC: the fields they do provide are
   shown.
-- The settings window is only in Spanish for now.
-- The executable is not code-signed, so SmartScreen may warn on first run.
+- Releases are code-signed only when the repository has a signing certificate configured, so
+  SmartScreen may warn on first run.
 
 ## Roadmap
 
-- Translate the settings window (currently Spanish only).
-- Add unit tests for the pure logic in `Core/` and `Media/`.
-- Code-sign the published executable to avoid the SmartScreen warning.
+- Code-sign the published executables to avoid the SmartScreen warning (the build already
+  signs both `.exe` files and the installer when the certificate is present).
 
 ## License
 
