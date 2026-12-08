@@ -4,6 +4,21 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.11.1] - 2026-12-08
+
+### Fixed
+- La caché de carátulas podía lanzar dos lecturas de la misma miniatura a la vez cuando la
+  primera tardaba más que un sondeo: la segunda espera retiraba la entrada compartida y una
+  tercera vuelta empezaba otra extracción. Ahora solo la retira la lectura que la creó.
+- Una portada que llegaba justo antes de cambiar de canción podía retrasar el cambio hasta
+  1,2 s por la ventana de asentamiento. La espera se corta en cuanto llega la pista nueva.
+- La caché de iconos de reproductor se guarda de forma atómica: un cierre forzado a mitad de
+  guardado ya no puede truncarla y perder todas las URLs de iconos ya subidas.
+- `--status` podía leer `status.txt` justo mientras la bandeja lo actualizaba y mostrar una
+  línea vacía o a medias. El archivo se reemplaza ahora de forma atómica.
+- Desactivar «Guardar historial de escucha» desactivaba también Last.fm. Los scrobbles y
+  «escuchando ahora» vuelven a funcionar con el historial local desmarcado.
+
 ## [1.11.0] - 2026-12-02
 
 ### Added
