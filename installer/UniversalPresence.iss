@@ -31,9 +31,9 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Cierra la app en marcha (Restart Manager) para poder reemplazar el .exe. El
-; actualizador interno espera a que cierre por su cuenta; el instalador no.
-CloseApplications=yes
+; La app vive en la bandeja y no tiene ventana principal, así que Restart Manager no
+; puede cerrarla: el cierre se hace con taskkill antes de copiar (ver [Code]).
+CloseApplications=no
 RestartApplications=no
 SetupIconFile=..\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
@@ -58,3 +58,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  // Sin ventana principal, WM_CLOSE no llega: se termina el proceso para poder
+  // reemplazar el .exe. Si no está en marcha, taskkill devuelve error y se ignora.
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM UniversalPresence.exe', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;
