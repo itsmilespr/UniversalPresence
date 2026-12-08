@@ -311,7 +311,14 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                 var remaining = settle - (DateTimeOffset.UtcNow - request.QueuedAt);
                 if (remaining > TimeSpan.Zero)
                 {
-                    await Task.Delay(remaining, cancellationToken).ConfigureAwait(false);
+                    // La espera se corta en cuanto llega otra petición: una portada en su
+                    // ventana cosmética de 1,2 s no debe retrasar el cambio de canción que
+                    // llega justo después. Al despertar se recalcula el margen con la
+                    // petición más reciente.
+                    await Task.WhenAny(
+                            Task.Delay(remaining, cancellationToken),
+                            _publishSignal.WaitAsync(remaining, cancellationToken))
+                        .ConfigureAwait(false);
                     continue;
                 }
 

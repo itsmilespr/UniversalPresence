@@ -89,7 +89,15 @@ public sealed class ArtworkCache
         {
             lock (_gate)
             {
-                _inflight.Remove(mediaKey);
+                // Solo la llamada que creó la tarea la retira. Si la retirara cualquiera
+                // que la estuviera esperando, una tercera vuelta lanzaría otra lectura de
+                // la misma miniatura mientras la primera sigue en curso: justo el trabajo
+                // duplicado que esta caché existe para evitar.
+                if (_inflight.TryGetValue(mediaKey, out var current)
+                    && ReferenceEquals(current, pending))
+                {
+                    _inflight.Remove(mediaKey);
+                }
             }
         }
     }

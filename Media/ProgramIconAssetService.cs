@@ -322,7 +322,9 @@ public sealed class ProgramIconAssetService
                 Entries = entries,
             };
 
-            File.WriteAllText(_cachePath, JsonSerializer.Serialize(payload));
+            // Atómica: un cierre forzado a mitad de guardado dejaría el JSON truncado y
+            // se perderían todas las URLs de iconos ya subidas.
+            AtomicFile.WriteAllText(_cachePath, JsonSerializer.Serialize(payload));
         }
         catch (Exception ex)
         {

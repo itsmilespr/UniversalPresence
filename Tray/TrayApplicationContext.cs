@@ -392,7 +392,9 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         try
         {
-            File.WriteAllText(Path.Combine(AppOptions.LocalDataDirectory, "status.txt"), status);
+            // Atómica: `--status` puede leer el archivo justo mientras se actualiza y
+            // antes veía una línea vacía o a medias.
+            AtomicFile.WriteAllText(Path.Combine(AppOptions.LocalDataDirectory, "status.txt"), status);
         }
         catch { }
 
