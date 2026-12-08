@@ -18,7 +18,9 @@ Para instalar y usar la app, empieza por el [README](README.md).
 | `Media/ArtworkCache.cs` | Lee el `Thumbnail` de SMTC, lo normaliza a 512–1024 px y lo guarda en disco con hash SHA-256. Memoriza por pista para no releer la imagen en cada vuelta. |
 | `Media/ArtworkLookupService.cs` | Busca una portada pública en **iTunes Search** y **Deezer** en paralelo, con caché de 6 h. |
 | `Media/ArtworkUploadService.cs` | Sube la carátula extraída a **Litterbox** (72 h, sin clave) o **Imgur** (Client-ID) y guarda la URL. |
-| `Media/ProgramIconAssetService.cs` | Sube el icono del reproductor una sola vez por AUMID, cachea la URL y la renueva con la misma política (revalidar a 24 h, renovar a 60 h). |
+| `Media/ProgramIconAssetService.cs` | Sube el icono del reproductor una sola vez por AUMID o imagen (la del sitio web se cachea por hash), guarda la URL y la renueva con la misma política (revalidar a 24 h, renovar a 60 h). |
+| `Media/BrowserDetector.cs` | Decide si una sesión viene de un navegador por **motor**, no por marca: Gecko (`xul.dll`) y Chromium (paquetes `*_100_percent.pak`, excluyendo las apps Electron con `resources\app.asar`). Cachea por ejecutable. |
+| `Media/CoverHostProbe.cs` | Prueba de punta a punta del host propio: sube un PNG de 1×1 y lo borra con el mismo token. Es lo que usa el botón «Probar servidor». |
 | `Core/PresenceEngine.Runtime.cs` | Si la memoria privada supera 80 MB (comprobado cada 5 s) fuerza un GC de gen2 en segundo plano. No es un parche: con el bucle encendido el runtime no llega a gen2 por sí solo (medido: 8 vueltas y 6,8 MB asignados en 30 s con **0** recolecciones de gen2 y un heap vivo de 5 MB), así que las referencias WinRT no se liberan nunca; con el bucle apagado la app se queda plana en ~19 MB. Mantiene el pico en ~90–100 MB en vez de dejar que crezca sin fin. También detecta una app a pantalla completa para el modo juego. |
 | `Infrastructure/UpdateService.cs` | Consulta GitHub Releases (`/releases/latest` en estable, `/releases` filtrando pre-releases en beta), descarga el `.exe` verificando tamaño y SHA-256 y lo instala al cerrar mediante un script de PowerShell que espera al proceso y guarda el anterior como `.exe.bak`. `TryRestorePreviousVersion()` usa un segundo script para volver a ese `.bak`. |
 | `Infrastructure/UserIdle.cs` | `GetLastInputInfo` para los segundos sin teclado/ratón y `OpenInputDesktop` para detectar bloqueo (un fallo de apertura es pantalla segura). Con `ClearWhenIdle` el motor limpia la presencia y la republica al volver. |
@@ -173,10 +175,11 @@ primer arranque y se aplica en caliente al guardar desde la ventana de configura
 | `PauseRefreshSeconds` | `10` | Cada cuánto se reancla el par congelado. `0` = una sola vez. |
 | `ShowPausedIcon` | `false` | Al pausar, usa `PauseAssetKey` como icono pequeño. |
 | `PauseAssetKey` / `AppIconAssetKey` / `PlayerAssetKey` | `""` | Assets subidos en el portal de Discord. |
+| `BrowserIconSource` | `"Website"` | Icono pequeño en sesiones de navegador: `Website` (favicon del sitio que publica el navegador), `Browser` (logo del navegador) o `Application` (icono de la app o `AppIconAssetKey`). No afecta a los reproductores nativos. |
 | `Artwork.Mode` | `"Auto"` | `Auto`, `ExternalUrl`, `Lookup`, `DiscordAsset` o `None`. |
 | `Artwork.UploadMode` | `"Catbox"` | `Catbox` (Litterbox, sin clave), `Imgur`, `SelfHosted` (host propio permanente) o `None`. |
 | `Artwork.UploadApiKey` | `""` | Client-ID de Imgur o token del host propio. Se guarda cifrado con DPAPI en `secrets.dpapi.json`, nunca en `config.json`. |
-| `Artwork.UploadUrl` | `""` | URL base del host propio de carátulas (SelfHosted). |
+| `Artwork.UploadUrl` | `""` | URL base del host propio de carátulas (SelfHosted). El host expone `POST /upload`, `GET|HEAD /covers/<clave>`, `DELETE /covers/<clave>` y conserva las 1000 portadas más recientes. Guía en `cover-host/README.md`. |
 | `Artwork.ExternalUrlBase` | `""` | Base HTTPS propia para servir las carátulas. |
 | `Artwork.FallbackAssetKey` | `""` | Asset de respaldo sin portada. |
 | `IgnoredPlayers` | navegadores (Firefox, Chrome, Edge, Brave, Opera, Vivaldi y derivados de Firefox) | Lista **negra** por subcadena sobre AUMID, proceso y nombre. Firefox publica un AUMID opaco (el hash del acceso directo), así que solo se puede ignorar si antes se resuelve su ejecutable: por eso la resolución de identidad es lo que hace efectiva la lista. |

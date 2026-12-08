@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using UniversalPresence.Configuration;
 using UniversalPresence.Infrastructure;
 using UniversalPresence.Localization;
@@ -7,9 +8,13 @@ using UniversalPresence.Media;
 namespace UniversalPresence.Tray;
 
 /// <summary>
-/// Modal configuration window opened from the notification-area menu.
-/// It edits the live <see cref="AppOptions"/> instance, writes config.json and asks the
-/// engine to re-apply everything (including an SMTC monitor restart) without quitting.
+/// Ventana de configuración que se abre desde el menú del icono de la bandeja. Edita la
+/// instancia viva de <see cref="AppOptions"/>, guarda config.json y pide al motor que
+/// reaplique todo (incluido el reinicio del monitor SMTC) sin cerrar la aplicación.
+///
+/// La estructura es fija —cabecera, navegación lateral, contenido y pie— y vive aquí; cada
+/// sección solo aporta los controles de su tarjeta. Así el aspecto se cambia en un sitio y
+/// no hay que repetirlo en siete pestañas.
 /// </summary>
 public sealed class SettingsForm : Form
 {
@@ -18,13 +23,20 @@ public sealed class SettingsForm : Form
     private List<string> _ignored;
     private UiText _ui;
     private UiStrings _strings;
-    private TabControl _tabs = null!;
+    private FlowLayoutPanel _navPanel = null!;
+    private Panel _contentHost = null!;
     private Panel _headerPanel = null!;
     private Label _headerTitle = null!;
     private Label _headerSubtitle = null!;
     private Label _hintLabel = null!;
     private Button _saveButton = null!;
     private Button _cancelButton = null!;
+    private readonly List<Button> _navButtons = new();
+    private readonly List<Panel> _pages = new();
+    private readonly HashSet<Control> _rounded = new();
+    private readonly Font _navFont = new("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
+    private readonly Font _navFontSelected = new("Segoe UI", 9.75f, FontStyle.Bold, GraphicsUnit.Point);
+    private int _pageIndex;
 
     // --- Blacklist tab ----------------------------------------------------------
     private ListBox _ignoredList = null!;
@@ -112,13 +124,23 @@ public sealed class SettingsForm : Form
     // --- Portadas: subida ---------------------------------------------------------
     private CheckBox _optimizeUploads = null!;
     private CheckBox _fallbackHost = null!;
+    private ComboBox _browserIconBox = null!;
+    private Button _testHostButton = null!;
 
     private bool _cancelled;
     private bool _saved;
 
-    private static readonly Color Accent = Color.FromArgb(0, 120, 212);
-    private static readonly Color CardBg = Color.White;
-    private static readonly Color PageBg = Color.FromArgb(243, 245, 249);
+    // Paleta de la ventana. Solo hay un Ajustes abierto a la vez, así que ApplyTheme la
+    // reescribe y las tarjetas leen estos campos al pintarse (y al reconstruirse).
+    private static Color Accent = Color.FromArgb(88, 101, 242);
+    private static Color AccentSoft = Color.FromArgb(238, 240, 255);
+    private static Color CardBg = Color.White;
+    private static Color PageBg = Color.FromArgb(246, 247, 251);
+    private static Color NavBg = Color.FromArgb(251, 252, 255);
+    private static Color BorderColor = Color.FromArgb(226, 230, 238);
+    private static Color TextColor = Color.FromArgb(28, 32, 40);
+    private static Color MutedColor = Color.FromArgb(112, 120, 134);
+    private static Color FieldBg = Color.White;
 
     public SettingsForm(AppOptions options, Action onSaved)
     {
@@ -147,68 +169,112 @@ public sealed class SettingsForm : Form
         }
 
         Text = _ui.SettingsTitle;
-        Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        Font = new Font("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
         BackColor = PageBg;
+        ForeColor = TextColor;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(700, 800);
-        MinimumSize = new Size(620, 640);
+        DoubleBuffered = true;
         Icon = TrayIcons.Get(TrayVisualState.Playing);
+        ApplyScreenAwareSize();
 
-        // ---- Tab control -------------------------------------------------------
-        _tabs = new TabControl
+        // ---- Navegación lateral ------------------------------------------------
+        _navPanel = new FlowLayoutPanel
         {
+            Name = "NavPanel",
+            Tag = "nav",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 10.5f, FontStyle.Regular, GraphicsUnit.Point),
-            Padding = new Point(18, 8),
-            Appearance = TabAppearance.FlatButtons,
-            ItemSize = new Size(0, 30),
-            SizeMode = TabSizeMode.FillToRight,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            BackColor = NavBg,
+            Margin = new Padding(0),
+            Padding = new Padding(12, 16, 12, 16),
         };
-        _tabs.TabPages.Add(MakeTab(_ui.PlayersTab, BuildPlayersTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.BehaviorTab, BuildBehaviorTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.PausedTab, BuildPausedTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.PresenceTab, BuildPresenceTab()));
-        _tabs.TabPages.Add(MakeTab(_strings["SettingsArtworkTab"], BuildArtworkTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.LastFmTab, BuildLastFmTab()));
-        _tabs.TabPages.Add(MakeTab(_strings["AdvancedTab"], BuildAdvancedTab()));
 
-        // ---- Bottom buttons ----------------------------------------------------
-        var buttons = new FlowLayoutPanel
+        _contentHost = new Panel
         {
-            Dock = DockStyle.Bottom,
-            FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true,
-            Padding = new Padding(14, 8, 14, 14),
+            Tag = "chrome",
+            Dock = DockStyle.Fill,
             BackColor = PageBg,
+            Margin = new Padding(0),
+        };
+
+        // ---- Cabecera ----------------------------------------------------------
+        _headerPanel = new Panel
+        {
+            Name = "HeaderPanel",
+            Dock = DockStyle.Fill,
+            BackColor = Accent,
+            Margin = new Padding(0),
+        };
+        _headerPanel.Paint += (_, eventArgs) => PaintHeader(eventArgs.Graphics);
+
+        _headerTitle = new Label
+        {
+            Text = _ui.AppName,
+            Font = new Font("Segoe UI Semibold", 15f, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = Color.White,
+            AutoSize = true,
+            Location = new Point(26, 17),
+            BackColor = Color.Transparent,
+            Tag = "onaccent",
+        };
+        _headerSubtitle = new Label
+        {
+            Text = HeaderSubtitleText(),
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = Color.FromArgb(226, 230, 255),
+            AutoSize = true,
+            Location = new Point(28, 49),
+            BackColor = Color.Transparent,
+            Tag = "onaccent",
+        };
+        _headerPanel.Controls.Add(_headerTitle);
+        _headerPanel.Controls.Add(_headerSubtitle);
+
+        // ---- Pie: pista y botones ----------------------------------------------
+        _hintLabel = new Label
+        {
+            Text = _ui.Hint,
+            Dock = DockStyle.Fill,
+            ForeColor = MutedColor,
+            Padding = new Padding(26, 0, 12, 0),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            BackColor = PageBg,
+            Margin = new Padding(0),
+            Tag = "muted",
         };
 
         _saveButton = new Button
         {
             Name = "SaveButton",
             Text = _ui.Save,
-            AutoSize = true,
-            MinimumSize = new Size(104, 34),
+            Size = new Size(112, 36),
+            MinimumSize = new Size(112, 36),
             BackColor = Accent,
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
-            Margin = new Padding(0, 0, 0, 0),
+            Font = new Font("Segoe UI Semibold", 9.75f, FontStyle.Regular, GraphicsUnit.Point),
+            Margin = new Padding(8, 0, 0, 0),
+            Cursor = Cursors.Hand,
         };
         _saveButton.FlatAppearance.BorderSize = 0;
 
         _cancelButton = new Button
         {
             Text = _ui.Cancel,
-            AutoSize = true,
-            MinimumSize = new Size(104, 34),
+            Size = new Size(112, 36),
+            MinimumSize = new Size(112, 36),
             FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point),
-            Margin = new Padding(0, 0, 8, 0),
+            Font = new Font("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point),
+            Margin = new Padding(0),
+            Cursor = Cursors.Hand,
         };
 
         _saveButton.Click += (_, _) =>
@@ -226,60 +292,74 @@ public sealed class SettingsForm : Form
             Close();
         };
 
-        buttons.Controls.Add(_saveButton);
-        buttons.Controls.Add(_cancelButton);
-
-        _hintLabel = new Label
+        var footerButtons = new FlowLayoutPanel
         {
-            Text = _ui.Hint,
-            Dock = DockStyle.Bottom,
-            Height = 30,
-            ForeColor = Color.FromArgb(90, 90, 90),
-            Padding = new Padding(14, 4, 14, 0),
+            Tag = "chrome",
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
             BackColor = PageBg,
+            Margin = new Padding(0),
+            Padding = new Padding(0, 14, 24, 14),
         };
+        footerButtons.Controls.Add(_cancelButton);
+        footerButtons.Controls.Add(_saveButton);
 
-        // ---- Cabecera moderna --------------------------------------------------
-        _headerPanel = new Panel
+        var footer = new TableLayoutPanel
         {
-            Name = "HeaderPanel",
-            Dock = DockStyle.Top,
-            Height = 78,
-            BackColor = Accent,
-            Padding = new Padding(20, 14, 20, 14),
+            Tag = "chrome",
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = PageBg,
+            Margin = new Padding(0),
         };
-        _headerTitle = new Label
-        {
-            Text = _ui.AppName,
-            Font = new Font("Segoe UI", 16f, FontStyle.Bold, GraphicsUnit.Point),
-            ForeColor = Color.White,
-            AutoSize = true,
-            Location = new Point(20, 12),
-            BackColor = Color.Transparent,
-        };
-        _headerSubtitle = new Label
-        {
-            Text = HeaderSubtitleText(),
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Color.FromArgb(220, 235, 255),
-            AutoSize = true,
-            Location = new Point(22, 46),
-            BackColor = Color.Transparent,
-        };
-        _headerPanel.Controls.Add(_headerTitle);
-        _headerPanel.Controls.Add(_headerSubtitle);
-        RoundCorners(_headerPanel, 0);
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(_hintLabel, 0, 0);
+        footer.Controls.Add(footerButtons, 1, 0);
+        footer.Paint += (_, eventArgs) => PaintDivider(eventArgs.Graphics, footer.ClientSize.Width);
 
-        // El panel Fill se añade al final para que los paneles inferiores (botones/pista)
-        // queden por encima y no tapen los controles de las pestañas.
-        Controls.Add(buttons);
-        Controls.Add(_hintLabel);
-        Controls.Add(_tabs);
-        Controls.Add(_headerPanel);
-        _tabs.BringToFront();
+        var body = new TableLayoutPanel
+        {
+            Tag = "chrome",
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = PageBg,
+            Margin = new Padding(0),
+        };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 226f));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        body.Controls.Add(_navPanel, 0, 0);
+        body.Controls.Add(_contentHost, 1, 0);
 
-        RoundCorners(_saveButton, 8);
-        RoundCorners(_cancelButton, 8);
+        var root = new TableLayoutPanel
+        {
+            Tag = "chrome",
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Margin = new Padding(0),
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 84f));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64f));
+        root.Controls.Add(_headerPanel, 0, 0);
+        root.Controls.Add(body, 0, 1);
+        root.Controls.Add(footer, 0, 2);
+
+        Controls.Add(root);
+
+        AddPage(_ui.PlayersTab, BuildPlayersTab());
+        AddPage(_ui.BehaviorTab, BuildBehaviorTab());
+        AddPage(_ui.PausedTab, BuildPausedTab());
+        AddPage(_ui.PresenceTab, BuildPresenceTab());
+        AddPage(_strings["SettingsArtworkTab"], BuildArtworkTab());
+        AddPage(_ui.LastFmTab, BuildLastFmTab());
+        AddPage(_strings["AdvancedTab"], BuildAdvancedTab());
+        ShowPage(0);
 
         AcceptButton = _saveButton;
         CancelButton = _cancelButton;
@@ -288,42 +368,229 @@ public sealed class SettingsForm : Form
         ApplyTheme();
     }
 
-    private static TabPage MakeTab(string title, Control content)
+    /// <summary>
+    /// La ventana se ajusta a la pantalla: nunca más alta que el área de trabajo (la barra
+    /// de tareas incluida) y con un mínimo que quepa en un portátil de 1366×768. El
+    /// contenido de cada sección se desplaza, así que nada queda fuera de alcance.
+    /// </summary>
+    private static Rectangle WorkAreaForThisWindow()
     {
-        var page = new TabPage(title)
+        try
         {
-            BackColor = PageBg,
-            Padding = new Padding(8),
+            // La pantalla donde está el cursor, no siempre la principal: en un equipo con
+            // dos monitores el tamaño mínimo debe caber en el que se va a usar.
+            return Screen.FromPoint(Cursor.Position).WorkingArea;
+        }
+        catch
+        {
+            return Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
+        }
+    }
+
+    private void ApplyScreenAwareSize()
+    {
+        var area = WorkAreaForThisWindow();
+
+        var width = Math.Min(1060, Math.Max(660, area.Width - 60));
+        var height = Math.Min(870, Math.Max(500, area.Height - 60));
+        ClientSize = new Size(width, height);
+
+        MinimumSize = new Size(
+            Math.Min(780, Math.Max(600, area.Width - 120)),
+            Math.Min(520, Math.Max(440, area.Height - 160)));
+    }
+
+    /// <summary>
+    /// Añade una sección: su entrada en la navegación lateral y una tarjeta con scroll.
+    /// El desplazamiento es por página, así que una ventana baja o una pantalla pequeña
+    /// nunca esconde controles.
+    /// </summary>
+    private void AddPage(string title, Control content)
+    {
+        var page = new Panel
+        {
+            Tag = "page",
+            Dock = DockStyle.Fill,
             AutoScroll = true,
+            BackColor = PageBg,
+            Padding = new Padding(26, 22, 26, 26),
+            Margin = new Padding(0),
+            Visible = false,
         };
+
         var card = new Panel
         {
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = CardBg,
-            Padding = new Padding(18),
-            Margin = new Padding(0, 0, 0, 8),
-            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = PageBg,
+            Padding = new Padding(22, 20, 22, 22),
+            Margin = new Padding(0),
+            Tag = "card",
         };
-        RoundCorners(card, 10);
+        card.Paint += (_, eventArgs) => PaintCard(eventArgs.Graphics, card.ClientSize);
+        card.SizeChanged += (_, _) =>
+        {
+            // AutoScroll de WinForms no mide los hijos con Dock: sin darle el alto a mano, una
+            // tarjeta más alta que la ventana se recortaba en vez de desplazarse.
+            var needed = card.Height + page.Padding.Vertical;
+            if (page.AutoScrollMinSize.Height != needed)
+            {
+                page.AutoScrollMinSize = new Size(0, needed);
+            }
+
+            card.Invalidate();
+        };
+
         content.Dock = DockStyle.Top;
         card.Controls.Add(content);
         page.Controls.Add(card);
-        return page;
+        _contentHost.Controls.Add(page);
+
+        var index = _pages.Count;
+        _pages.Add(page);
+
+        var button = new Button
+        {
+            Text = title,
+            Tag = "nav",
+            Width = 198,
+            Height = 38,
+            FlatStyle = FlatStyle.Flat,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(14, 0, 8, 0),
+            Margin = new Padding(0, 1, 0, 1),
+            Cursor = Cursors.Hand,
+            Font = _navFont,
+            BackColor = Color.Transparent,
+            UseVisualStyleBackColor = false,
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.Click += (_, _) => ShowPage(index);
+
+        _navButtons.Add(button);
+        _navPanel.Controls.Add(button);
     }
 
-    private static GroupBox MakeGroup(string title) => new GroupBox
+    /// <summary>Muestra una sección y marca su entrada en la navegación.</summary>
+    private void ShowPage(int index)
     {
-        Text = title,
-        Dock = DockStyle.Top,
-        AutoSize = true,
-        AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        Padding = new Padding(12, 14, 12, 12),
-        Margin = new Padding(0, 0, 0, 12),
-        Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
-        BackColor = CardBg,
-    };
+        if (index < 0 || index >= _pages.Count)
+        {
+            return;
+        }
+
+        var changed = _pageIndex != index;
+        _pageIndex = index;
+
+        for (var i = 0; i < _pages.Count; i++)
+        {
+            _pages[i].Visible = i == index;
+        }
+
+        for (var i = 0; i < _navButtons.Count; i++)
+        {
+            var selected = i == index;
+            var button = _navButtons[i];
+            button.BackColor = selected ? AccentSoft : Color.Transparent;
+            button.ForeColor = selected ? Accent : MutedColor;
+            button.Font = selected ? _navFontSelected : _navFont;
+        }
+
+        // Solo al cambiar de sección: ApplyTheme vuelve a llamar aquí y no debe mover
+        // la posición de lectura del usuario.
+        if (changed)
+        {
+            _pages[index].AutoScrollPosition = Point.Empty;
+        }
+    }
+
+    /// <summary>Cabecera con degradado del acento y un halo suave.</summary>
+    private void PaintHeader(Graphics graphics)
+    {
+        if (SystemInformation.HighContrast)
+        {
+            return;
+        }
+
+        var rectangle = new Rectangle(0, 0, _headerPanel.Width, _headerPanel.Height);
+        if (rectangle.Width <= 0 || rectangle.Height <= 0)
+        {
+            return;
+        }
+
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var brush = new LinearGradientBrush(rectangle, Accent, ControlPaint.Dark(Accent, 0.22f), 0f);
+        graphics.FillRectangle(brush, rectangle);
+
+        using var glow = new SolidBrush(Color.FromArgb(26, 255, 255, 255));
+        graphics.FillEllipse(glow, rectangle.Width - 260, -110, 300, 240);
+    }
+
+    /// <summary>Tarjeta redondeada con borde: el fondo de la página se ve en las esquinas.</summary>
+    private static void PaintCard(Graphics graphics, Size size)
+    {
+        if (size.Width <= 2 || size.Height <= 2)
+        {
+            return;
+        }
+
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = RoundedPath(new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f), 14f);
+        using var fill = new SolidBrush(CardBg);
+        graphics.FillPath(fill, path);
+        using var pen = new Pen(BorderColor);
+        graphics.DrawPath(pen, path);
+    }
+
+    /// <summary>Línea de un píxel que separa la cabecera y el pie del contenido.</summary>
+    private static void PaintDivider(Graphics graphics, int width)
+    {
+        if (SystemInformation.HighContrast || width <= 0)
+        {
+            return;
+        }
+
+        using var pen = new Pen(BorderColor);
+        graphics.DrawLine(pen, 0, 0, width, 0);
+    }
+
+    /// <summary>Esquinas redondeadas sin repintar: el control conserva su región al cambiar de tamaño.</summary>
+    private void Rounded(Control control, int radius)
+    {
+        if (radius <= 0 || !_rounded.Add(control))
+        {
+            return;
+        }
+
+        void Update()
+        {
+            if (control.Width <= 0 || control.Height <= 0)
+            {
+                return;
+            }
+
+            using var path = RoundedPath(new RectangleF(0, 0, control.Width, control.Height), radius);
+            control.Region = new Region(path);
+        }
+
+        Update();
+        control.SizeChanged += (_, _) => Update();
+    }
+
+    private static GraphicsPath RoundedPath(RectangleF rectangle, float radius)
+    {
+        var path = new GraphicsPath();
+        var diameter = radius * 2f;
+
+        path.AddArc(rectangle.X, rectangle.Y, diameter, diameter, 180, 90);
+        path.AddArc(rectangle.Right - diameter, rectangle.Y, diameter, diameter, 270, 90);
+        path.AddArc(rectangle.Right - diameter, rectangle.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(rectangle.X, rectangle.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+
+        return path;
+    }
 
     private static CheckBox MakeCheck(string text, bool value, string name) => new CheckBox
     {
@@ -525,7 +792,7 @@ public sealed class SettingsForm : Form
             _strings = UiStrings.For(li.Code);
             Text = _ui.SettingsTitle;
             ApplyLanguageToChrome();
-            BeginInvoke(new Action(RebuildTabs));
+            BeginInvoke(new Action(RebuildPages));
         };
 
         var panel = Stack();
@@ -740,6 +1007,44 @@ public sealed class SettingsForm : Form
         _uploadUrlBox = new TextBox { Text = _options.Artwork.UploadUrl, Dock = DockStyle.Top, Name = "UploadUrlBox", PlaceholderText = _strings["SettingsUploadUrlPlaceholder"] };
         _uploadApiKeyBox = new TextBox { Text = _options.Artwork.UploadApiKey, Dock = DockStyle.Top, Name = "UploadApiKeyBox", PlaceholderText = _strings["SettingsUploadKeyPlaceholder"] };
 
+        _testHostButton = new Button
+        {
+            Text = _strings["CoverHostTest"],
+            AutoSize = true,
+            Name = "TestCoverHostButton",
+            Margin = new Padding(0, 8, 0, 0),
+        };
+        _testHostButton.Click += async (_, _) => await TestCoverHostAsync();
+
+        // Icono pequeño que se publica cuando suena música en un navegador.
+        var browserIconLabel = new Label
+        {
+            Text = _strings["SettingsBrowserIconLabel"],
+            AutoSize = true,
+            Margin = new Padding(0, 14, 10, 4),
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point),
+        };
+        _browserIconBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 240,
+            Name = "BrowserIconBox",
+            AccessibleName = _strings["SettingsBrowserIconLabel"],
+        };
+        _browserIconBox.Items.Add(new BrowserIconItem("Website", _strings["SettingsBrowserIconWebsite"]));
+        _browserIconBox.Items.Add(new BrowserIconItem("Browser", _strings["SettingsBrowserIconBrowser"]));
+        _browserIconBox.Items.Add(new BrowserIconItem("Application", _strings["SettingsBrowserIconApplication"]));
+        SelectBrowserIcon(_options.BrowserIconSource);
+
+        var browserIconHint = new Label
+        {
+            Text = _strings["SettingsBrowserIconHint"],
+            AutoSize = true,
+            MaximumSize = new Size(560, 0),
+            Margin = new Padding(0, 8, 0, 0),
+            Font = new Font("Segoe UI", 9f, FontStyle.Italic, GraphicsUnit.Point),
+        };
+
         _button1LabelBox = new TextBox { Text = _options.Button1Label, Dock = DockStyle.Top, Name = "Button1LabelBox", PlaceholderText = _strings["SettingsButton1LabelPlaceholder"] };
         _button1UrlBox = new TextBox { Text = _options.Button1Url, Dock = DockStyle.Top, Name = "Button1UrlBox", PlaceholderText = _strings["SettingsButton1UrlPlaceholder"] };
         _button2LabelBox = new TextBox { Text = _options.Button2Label, Dock = DockStyle.Top, Name = "Button2LabelBox", PlaceholderText = _strings["SettingsButton2LabelPlaceholder"] };
@@ -761,8 +1066,20 @@ public sealed class SettingsForm : Form
         AddRow(panel, _uploadUrlBox);
         AddRow(panel, new Label { Text = _strings["SettingsUploadKeyLabel"], AutoSize = true, Margin = new Padding(0, 6, 0, 2) });
         AddRow(panel, _uploadApiKeyBox);
+        AddRow(panel, new Label
+        {
+            Text = _strings["SettingsUploadKeyKeep"],
+            AutoSize = true,
+            MaximumSize = new Size(560, 0),
+            Margin = new Padding(0, 4, 0, 0),
+            Font = new Font("Segoe UI", 9f, FontStyle.Italic, GraphicsUnit.Point),
+        });
+        AddRow(panel, _testHostButton);
         AddRow(panel, _optimizeUploads);
         AddRow(panel, _fallbackHost);
+        AddRow(panel, browserIconLabel);
+        AddRow(panel, _browserIconBox);
+        AddRow(panel, browserIconHint);
         AddRow(panel, new Label { Text = _strings["SettingsButton1Heading"], AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = new Font("Segoe UI", 9f, FontStyle.Bold, GraphicsUnit.Point) });
         AddRow(panel, _button1LabelBox);
         AddRow(panel, _button1UrlBox);
@@ -1580,146 +1897,192 @@ public sealed class SettingsForm : Form
         if (!string.IsNullOrEmpty(select)) _ignoredList.SelectedItem = select;
     }
 
-    private static void RoundCorners(Control control, int radius)
-    {
-        if (radius <= 0) return;
-        Action update = () =>
-        {
-            if (control.Width <= 0 || control.Height <= 0) return;
-            int d = radius * 2;
-            if (d > control.Width) d = control.Width;
-            if (d > control.Height) d = control.Height;
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
-            path.AddArc(0, 0, d, d, 180, 90);
-            path.AddArc(control.Width - d, 0, d, d, 270, 90);
-            path.AddArc(control.Width - d, control.Height - d, d, d, 0, 90);
-            path.AddArc(0, control.Height - d, d, d, 90, 90);
-            path.CloseFigure();
-            control.Region = new Region(path);
-        };
-        update();
-        control.Resize += (_, _) => update();
-    }
-
     private void ApplyTheme()
     {
-        // Con alto contraste del sistema mandan los colores del sistema: no se pinta nada.
+        // Con alto contraste del sistema mandan los colores del sistema.
         if (SystemInformation.HighContrast)
         {
-            BackColor = SystemColors.Window;
-            ForeColor = SystemColors.WindowText;
-            if (_headerPanel != null)
-            {
-                _headerPanel.BackColor = SystemColors.Control;
-                foreach (Control c in _headerPanel.Controls)
-                {
-                    c.ForeColor = SystemColors.WindowText;
-                }
-            }
-            return;
+            Accent = SystemColors.Highlight;
+            AccentSoft = SystemColors.Control;
+            PageBg = SystemColors.Window;
+            NavBg = SystemColors.Control;
+            CardBg = SystemColors.Window;
+            BorderColor = SystemColors.ControlDark;
+            TextColor = SystemColors.WindowText;
+            MutedColor = SystemColors.WindowText;
+            FieldBg = SystemColors.Window;
         }
-
-        bool dark = _darkMode != null && _darkMode.Checked;
-        Color pageBg = dark ? Color.FromArgb(32, 33, 36) : PageBg;
-        Color cardBg = dark ? Color.FromArgb(41, 42, 45) : Color.White;
-        Color fg = dark ? Color.FromArgb(232, 234, 237) : Color.Black;
-        Color accent = dark ? Color.FromArgb(138, 180, 248) : Accent;
-
-        BackColor = pageBg;
-        ForeColor = fg;
-
-        foreach (Control c in Controls)
+        else if (_darkMode is { Checked: true })
         {
-            ApplyThemeTo(c, pageBg, cardBg, fg, accent, dark);
-        }
-    }
-
-    private static void ApplyThemeTo(Control c, Color pageBg, Color cardBg, Color fg, Color accent, bool dark)
-    {
-        if (c is TabControl tc)
-        {
-            tc.BackColor = pageBg;
-            tc.ForeColor = fg;
-        }
-        else if (c is TabPage tp)
-        {
-            tp.BackColor = pageBg;
-            tp.ForeColor = fg;
-        }
-        else if (c is GroupBox gb)
-        {
-            gb.BackColor = cardBg;
-            gb.ForeColor = fg;
-        }
-        else if (c is Panel p && p.Name == "HeaderPanel")
-        {
-            p.BackColor = accent;
-            p.ForeColor = Color.White;
-        }
-        else if (c is Panel p2)
-        {
-            p2.BackColor = cardBg;
-            p2.ForeColor = fg;
-        }
-        else if (c is FlowLayoutPanel flp)
-        {
-            flp.BackColor = cardBg;
-            flp.ForeColor = fg;
-        }
-        else if (c is TableLayoutPanel tlp)
-        {
-            tlp.BackColor = cardBg;
-            tlp.ForeColor = fg;
-        }
-        else if (c is TextBox tb)
-        {
-            tb.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-            tb.ForeColor = fg;
-            tb.BorderStyle = BorderStyle.FixedSingle;
-        }
-        else if (c is ListBox lb)
-        {
-            lb.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-            lb.ForeColor = fg;
-        }
-        else if (c is NumericUpDown nud)
-        {
-            nud.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-            nud.ForeColor = fg;
-        }
-        else if (c is CheckBox cb)
-        {
-            cb.ForeColor = fg;
-            cb.BackColor = Color.Transparent;
-        }
-        else if (c is Label lbl)
-        {
-            lbl.ForeColor = fg;
-            lbl.BackColor = Color.Transparent;
-        }
-        else if (c is Button btn)
-        {
-            if (btn.Name == "SaveButton")
-            {
-                btn.BackColor = accent;
-                btn.ForeColor = dark ? Color.FromArgb(32, 33, 36) : Color.White;
-            }
-            else
-            {
-                btn.BackColor = dark ? Color.FromArgb(55, 57, 61) : SystemColors.Control;
-                btn.ForeColor = fg;
-                btn.FlatStyle = FlatStyle.Flat;
-            }
+            Accent = Color.FromArgb(122, 135, 255);
+            AccentSoft = Color.FromArgb(46, 51, 78);
+            PageBg = Color.FromArgb(23, 25, 31);
+            NavBg = Color.FromArgb(28, 30, 37);
+            CardBg = Color.FromArgb(33, 36, 43);
+            BorderColor = Color.FromArgb(52, 56, 68);
+            TextColor = Color.FromArgb(232, 234, 240);
+            MutedColor = Color.FromArgb(150, 156, 170);
+            FieldBg = Color.FromArgb(40, 43, 52);
         }
         else
         {
-            c.BackColor = pageBg;
-            c.ForeColor = fg;
+            Accent = Color.FromArgb(88, 101, 242);
+            AccentSoft = Color.FromArgb(238, 240, 255);
+            PageBg = Color.FromArgb(246, 247, 251);
+            NavBg = Color.FromArgb(251, 252, 255);
+            CardBg = Color.White;
+            BorderColor = Color.FromArgb(226, 230, 238);
+            TextColor = Color.FromArgb(28, 32, 40);
+            MutedColor = Color.FromArgb(112, 120, 134);
+            FieldBg = Color.White;
         }
 
-        foreach (Control child in c.Controls)
+        BackColor = PageBg;
+        ForeColor = TextColor;
+
+        _headerPanel.BackColor = Accent;
+        _headerPanel.Invalidate();
+        _navPanel.BackColor = NavBg;
+        _navPanel.Invalidate();
+        _contentHost.BackColor = PageBg;
+
+        foreach (Control control in Controls)
         {
-            ApplyThemeTo(child, pageBg, cardBg, fg, accent, dark);
+            ApplyThemeTo(control);
+        }
+
+        // Los botones de la navegación dependen de la sección activa.
+        ShowPage(_pageIndex);
+    }
+
+    private void ApplyThemeTo(Control control)
+    {
+        switch (control)
+        {
+            case Button button when (button.Tag as string) == "nav":
+                break;
+
+            case Button button:
+                button.UseVisualStyleBackColor = false;
+                button.FlatStyle = FlatStyle.Flat;
+                button.Cursor = Cursors.Hand;
+
+                if (button.Name == "SaveButton")
+                {
+                    button.BackColor = Accent;
+                    button.ForeColor = Color.White;
+                    button.FlatAppearance.BorderSize = 0;
+                    button.FlatAppearance.MouseOverBackColor = ControlPaint.Light(Accent, 0.18f);
+                }
+                else
+                {
+                    button.BackColor = CardBg;
+                    button.ForeColor = TextColor;
+                    button.FlatAppearance.BorderSize = 1;
+                    button.FlatAppearance.BorderColor = BorderColor;
+                    button.FlatAppearance.MouseOverBackColor = AccentSoft;
+                }
+
+                Rounded(button, 8);
+                break;
+
+            case GroupBox groupBox:
+                groupBox.BackColor = CardBg;
+                groupBox.ForeColor = TextColor;
+                break;
+
+            case TextBox textBox:
+                textBox.BackColor = FieldBg;
+                textBox.ForeColor = TextColor;
+                break;
+
+            case ListBox listBox:
+                listBox.BackColor = FieldBg;
+                listBox.ForeColor = TextColor;
+                break;
+
+            case NumericUpDown numeric:
+                numeric.BackColor = FieldBg;
+                numeric.ForeColor = TextColor;
+                break;
+
+            case ComboBox combo:
+                combo.BackColor = FieldBg;
+                combo.ForeColor = TextColor;
+                break;
+
+            case CheckBox check:
+                check.BackColor = Color.Transparent;
+                check.ForeColor = TextColor;
+                break;
+
+            case Label label when (label.Tag as string) == "onaccent":
+                // Vive sobre la cabecera de color: su texto es blanco, no del tema.
+                break;
+
+            case Label label when (label.Tag as string) == "muted":
+                label.BackColor = Color.Transparent;
+                label.ForeColor = MutedColor;
+                break;
+
+            case Label label:
+                label.BackColor = Color.Transparent;
+                label.ForeColor = label.Font.Italic ? MutedColor : TextColor;
+                break;
+
+            case FlowLayoutPanel flow when (flow.Tag as string) == "nav":
+                flow.BackColor = NavBg;
+                break;
+
+            case FlowLayoutPanel flow when (flow.Tag as string) == "chrome":
+                flow.BackColor = PageBg;
+                break;
+
+            case FlowLayoutPanel flow:
+                flow.BackColor = CardBg;
+                flow.ForeColor = TextColor;
+                break;
+
+            case TableLayoutPanel table when (table.Tag as string) == "chrome":
+                table.BackColor = PageBg;
+                break;
+
+            case TableLayoutPanel table:
+                table.BackColor = CardBg;
+                table.ForeColor = TextColor;
+                break;
+
+            case Panel panel when panel.Name == "HeaderPanel":
+                panel.BackColor = Accent;
+                panel.ForeColor = Color.White;
+                break;
+
+            case Panel panel when (panel.Tag as string) == "chrome":
+                panel.BackColor = PageBg;
+                break;
+
+            case Panel panel when (panel.Tag as string) == "page":
+                panel.BackColor = PageBg;
+                break;
+
+            case Panel panel when (panel.Tag as string) == "card":
+                panel.BackColor = PageBg;
+                panel.Invalidate();
+                break;
+
+            case Panel panel:
+                panel.BackColor = CardBg;
+                panel.ForeColor = TextColor;
+                break;
+
+            default:
+                control.ForeColor = TextColor;
+                break;
+        }
+
+        foreach (Control child in control.Controls)
+        {
+            ApplyThemeTo(child);
         }
     }
 
@@ -1746,22 +2109,34 @@ public sealed class SettingsForm : Form
         }
     }
 
-    private void RebuildTabs()
+    /// <summary>
+    /// Reconstruye las secciones con el idioma nuevo. Los controles anteriores se liberan:
+    /// sin Dispose, cada cambio de idioma dejaba una ventana entera de controles vivos.
+    /// </summary>
+    private void RebuildPages()
     {
-        var index = _tabs.SelectedIndex;
-        _tabs.TabPages.Clear();
-        _tabs.TabPages.Add(MakeTab(_ui.PlayersTab, BuildPlayersTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.BehaviorTab, BuildBehaviorTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.PausedTab, BuildPausedTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.PresenceTab, BuildPresenceTab()));
-        _tabs.TabPages.Add(MakeTab(_strings["SettingsArtworkTab"], BuildArtworkTab()));
-        _tabs.TabPages.Add(MakeTab(_ui.LastFmTab, BuildLastFmTab()));
-        _tabs.TabPages.Add(MakeTab(_strings["AdvancedTab"], BuildAdvancedTab()));
-        if (index >= 0 && index < _tabs.TabPages.Count) _tabs.SelectedIndex = index;
+        var index = _pageIndex;
 
-        // Las pestañas nuevas nacen con los colores claro por defecto: sin volver a aplicar el
-        // tema, en modo oscuro todo el contenido quedaba blanco sobre blanco (ventana en blanco)
-        // hasta cerrar y abrir de nuevo Ajustes.
+        _navPanel.Controls.Clear();
+        _contentHost.Controls.Clear();
+
+        foreach (var page in _pages)
+        {
+            page.Dispose();
+        }
+
+        _pages.Clear();
+        _navButtons.Clear();
+
+        AddPage(_ui.PlayersTab, BuildPlayersTab());
+        AddPage(_ui.BehaviorTab, BuildBehaviorTab());
+        AddPage(_ui.PausedTab, BuildPausedTab());
+        AddPage(_ui.PresenceTab, BuildPresenceTab());
+        AddPage(_strings["SettingsArtworkTab"], BuildArtworkTab());
+        AddPage(_ui.LastFmTab, BuildLastFmTab());
+        AddPage(_strings["AdvancedTab"], BuildAdvancedTab());
+
+        ShowPage(Math.Clamp(index, 0, _pages.Count - 1));
         ApplyTheme();
     }
 
@@ -1806,7 +2181,7 @@ public sealed class SettingsForm : Form
         _strings = UiStrings.For(_selectedLanguage);
         Text = _ui.SettingsTitle;
         ApplyLanguageToChrome();
-        RebuildTabs();
+        RebuildPages();
     }
 
     private bool SaveSettings()
@@ -1838,7 +2213,15 @@ public sealed class SettingsForm : Form
         _options.Artwork.Mode = _artworkModeBox.SelectedItem?.ToString() ?? _options.Artwork.Mode;
         _options.Artwork.UploadMode = _uploadModeBox.SelectedItem?.ToString() ?? _options.Artwork.UploadMode;
         _options.Artwork.UploadUrl = _uploadUrlBox.Text.Trim();
-        _options.Artwork.UploadApiKey = _uploadApiKeyBox.Text.Trim();
+        // Un campo vacío no borra la clave guardada: antes, guardar Ajustes sin tocar el token
+        // lo eliminaba y las subidas dejaban de funcionar sin avisar.
+        var uploadKey = _uploadApiKeyBox.Text.Trim();
+        if (uploadKey.Length > 0 || string.IsNullOrEmpty(_options.Artwork.UploadApiKey))
+        {
+            _options.Artwork.UploadApiKey = uploadKey;
+        }
+
+        _options.BrowserIconSource = (_browserIconBox.SelectedItem as BrowserIconItem)?.Code ?? "Website";
         _options.Button1Label = _button1LabelBox.Text.Trim();
         _options.Button1Url = _button1UrlBox.Text.Trim();
         _options.Button2Label = _button2LabelBox.Text.Trim();
@@ -1881,6 +2264,68 @@ public sealed class SettingsForm : Form
         return true;
     }
 
+    private void SelectBrowserIcon(string? code)
+    {
+        var wanted = (code ?? "Website").Trim();
+
+        for (var i = 0; i < _browserIconBox.Items.Count; i++)
+        {
+            if (_browserIconBox.Items[i] is BrowserIconItem item
+                && string.Equals(item.Code, wanted, StringComparison.OrdinalIgnoreCase))
+            {
+                _browserIconBox.SelectedIndex = i;
+                return;
+            }
+        }
+
+        _browserIconBox.SelectedIndex = 0;
+    }
+
+    /// <summary>
+    /// Comprueba el host propio con lo que hay escrito ahora mismo en la ventana, sin
+    /// guardar: sube una imagen de prueba y la borra. Un token mal pegado o una URL sin
+    /// desplegar se descubren aquí, antes de quedarse sin carátulas.
+    /// </summary>
+    private async Task TestCoverHostAsync()
+    {
+        var previousText = _testHostButton.Text;
+
+        _testHostButton.Enabled = false;
+        _testHostButton.Text = _strings["CoverHostTesting"];
+        UseWaitCursor = true;
+
+        try
+        {
+            var (status, detail) = await CoverHostProbe.RunAsync(
+                _uploadUrlBox.Text.Trim(),
+                _uploadApiKeyBox.Text.Trim(),
+                CancellationToken.None);
+
+            var message = status switch
+            {
+                CoverHostProbeStatus.Ok => _strings["CoverHostProbeOk"],
+                CoverHostProbeStatus.Unauthorized => _strings["CoverHostProbeUnauthorized"],
+                CoverHostProbeStatus.MissingHost => _strings["CoverHostProbeMissingHost"],
+                CoverHostProbeStatus.UploadFailed => _strings.T("CoverHostProbeFailed", detail),
+                CoverHostProbeStatus.DeleteFailed => _strings.T("CoverHostProbeDeleteFailed", detail),
+                _ => _strings.T("CoverHostProbeUnreachable", detail),
+            };
+
+            MessageBox.Show(
+                this,
+                message,
+                _ui.AppName,
+                MessageBoxButtons.OK,
+                status == CoverHostProbeStatus.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            UseWaitCursor = false;
+            _testHostButton.Text = previousText;
+            _testHostButton.Enabled = true;
+        }
+    }
+
     private static IEnumerable<(string Code, string Name)> LanguageOptions()
     {
         yield return ("en", "English");
@@ -1901,6 +2346,14 @@ public sealed class SettingsForm : Form
         yield return ("cs", "Čeština");
         yield return ("zh", "简体中文");
         yield return ("zh-TW", "繁體中文");
+    }
+
+    private sealed class BrowserIconItem
+    {
+        public BrowserIconItem(string code, string name) { Code = code; Name = name; }
+        public string Code { get; }
+        public string Name { get; }
+        public override string ToString() => Name;
     }
 
     private sealed class LanguageItem

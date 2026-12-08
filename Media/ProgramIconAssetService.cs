@@ -62,6 +62,29 @@ public sealed class ProgramIconAssetService
             return null;
         }
 
+        return GetOrRequestCore(
+            key,
+            () => ExtractIconArtwork(appUserModelId, executablePath),
+            resolved);
+    }
+
+    /// <summary>
+    /// Igual que <see cref="GetOrRequest"/> pero para una imagen ya extraída (el icono del
+    /// sitio que publica un navegador). La clave es el hash de la imagen, así que el mismo
+    /// favicon se sube una sola vez aunque cambie la canción o el navegador.
+    /// </summary>
+    public string? GetOrRequestArtwork(string key, ArtworkInfo artwork, Action? resolved)
+    {
+        if (string.IsNullOrWhiteSpace(artwork.Hash))
+        {
+            return null;
+        }
+
+        return GetOrRequestCore("artwork|" + key.ToLowerInvariant(), () => artwork, resolved);
+    }
+
+    private string? GetOrRequestCore(string key, Func<ArtworkInfo?> factory, Action? resolved)
+    {
         var now = DateTimeOffset.UtcNow;
 
         if (_entries.TryGetValue(key, out var entry) && entry.ExpiresAt > now)
@@ -84,11 +107,11 @@ public sealed class ProgramIconAssetService
                     {
                         // Sigue siendo válida unas horas, pero se prepara otra sin dejar de
                         // mostrarla: si la subida falla, la vieja sigue en pie.
-                        StartResolve(key, appUserModelId, executablePath, resolved);
+                        StartResolve(key, factory, resolved);
                     }
                     else if (age >= RemoteAssetPolicy.RevalidateAfter && !_upload.IsRevalidated(entry.Url!))
                     {
-                        StartRevalidation(key, entry.Url!, appUserModelId, executablePath, resolved);
+                        StartRevalidation(key, entry.Url!, factory, resolved);
                     }
                 }
 
@@ -99,25 +122,24 @@ public sealed class ProgramIconAssetService
             _entries.TryRemove(key, out _);
         }
 
-        StartResolve(key, appUserModelId, executablePath, resolved);
+        StartResolve(key, factory, resolved);
         return null;
     }
 
-    private void StartResolve(string key, string? appUserModelId, string? executablePath, Action? resolved)
+    private void StartResolve(string key, Func<ArtworkInfo?> factory, Action? resolved)
     {
         if (!_pending.TryAdd(key, 0))
         {
             return;
         }
 
-        _ = Task.Run(() => ResolveAsync(key, appUserModelId, executablePath, resolved));
+        _ = Task.Run(() => ResolveAsync(key, factory, resolved));
     }
 
     private void StartRevalidation(
         string key,
         string url,
-        string? appUserModelId,
-        string? executablePath,
+        Func<ArtworkInfo?> factory,
         Action? resolved)
     {
         if (!_revalidating.TryAdd(key, 0))
@@ -140,7 +162,7 @@ public sealed class ProgramIconAssetService
 
                 _log.Info($"El icono del reproductor «{key}» ya no está en el host; se renueva.");
                 _entries.TryRemove(key, out _);
-                StartResolve(key, appUserModelId, executablePath, resolved);
+                StartResolve(key, factory, resolved);
             }
             catch (Exception ex)
             {
@@ -153,40 +175,27 @@ public sealed class ProgramIconAssetService
         });
     }
 
-    private async Task ResolveAsync(string key, string? appUserModelId, string? executablePath, Action? resolved)
+    private async Task ResolveAsync(string key, Func<ArtworkInfo?> factory, Action? resolved)
     {
         _entries.TryGetValue(key, out var previous);
 
         try
         {
-            // La extracción bloquea (enumera procesos y usa GDI): fuera del hilo del bucle.
-            var iconPath = await Task.Run(
-                    () => PlayerIdentityResolver.GetProgramIconPath(appUserModelId, executablePath))
-                .ConfigureAwait(false);
+            // La extracción bloquea (enumera procesos y usa GDI) y la subida espera a la
+            // red: fuera del hilo del bucle.
+            var artwork = await Task.Run(factory).ConfigureAwait(false);
 
-            if (string.IsNullOrWhiteSpace(iconPath))
+            if (artwork is null)
             {
-                Fail(key, previous, "no se encontró el icono del ejecutable");
+                Fail(key, previous, "no se encontró una imagen para el icono");
                 return;
             }
 
-            var file = new FileInfo(iconPath);
-            if (!file.Exists || file.Length == 0)
-            {
-                Fail(key, previous, "el archivo del icono está vacío");
-                return;
-            }
-
-            var artwork = new ArtworkInfo(
-                file.FullName,
-                file.Name,
-                "image/png",
-                StableHash($"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"),
-                (int)file.Length);
-
-            // force: el caché de subidas puede tener la URL vieja (ya caducada en el host).
+            // Sin force: si esa misma imagen ya se subió (el icono de un reproductor casi
+            // nunca cambia), se reutiliza su URL mientras siga viva. Forzar la subida dejaba
+            // el icono sin mostrar cada vez que el host no respondía.
             var url = await _upload
-                .UploadAsync(artwork, CancellationToken.None, force: true)
+                .UploadAsync(artwork, CancellationToken.None)
                 .ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(url))
@@ -200,7 +209,7 @@ public sealed class ProgramIconAssetService
             // no renderizaba en el cliente y el icono no aparecía, así que se omite.
             _retryAfter.TryRemove(key, out _);
             Remember(key, url, DateTimeOffset.UtcNow + RemoteAssetPolicy.EntryTtl);
-            _log.Info($"Icono del reproductor listo: {iconPath} → {url}");
+            _log.Info($"Icono listo: {artwork.FilePath} → {url}");
             resolved?.Invoke();
         }
         catch (Exception ex)
@@ -212,6 +221,33 @@ public sealed class ProgramIconAssetService
         {
             _pending.TryRemove(key, out _);
         }
+    }
+
+    /// <summary>
+    /// Icono del ejecutable como imagen subible. Se extrae una sola vez por proceso: la
+    /// llamada bloquea y la caché de <see cref="PlayerIdentityResolver"/> evita repetirlo.
+    /// </summary>
+    private static ArtworkInfo? ExtractIconArtwork(string? appUserModelId, string? executablePath)
+    {
+        var iconPath = PlayerIdentityResolver.GetProgramIconPath(appUserModelId, executablePath);
+
+        if (string.IsNullOrWhiteSpace(iconPath))
+        {
+            return null;
+        }
+
+        var file = new FileInfo(iconPath);
+        if (!file.Exists || file.Length == 0)
+        {
+            return null;
+        }
+
+        return new ArtworkInfo(
+            file.FullName,
+            file.Name,
+            "image/png",
+            StableHash($"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"),
+            (int)file.Length);
     }
 
     /// <summary>

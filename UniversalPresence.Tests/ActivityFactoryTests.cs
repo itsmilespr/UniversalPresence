@@ -75,4 +75,68 @@ public class ActivityFactoryTests
 
         Assert.Equal("https://example.com/covers/override-1234.jpg", activity?.Assets?.LargeImage);
     }
+
+    [Fact]
+    public void UsesTheSiteOrProgramIconForBrowsersByDefault()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+
+        var activity = factory.Create(Track() with
+        {
+            IsBrowser = true,
+            ProgramIconUrl = "https://example.com/site.png",
+        });
+
+        Assert.Equal("https://example.com/site.png", activity?.Assets?.SmallImage);
+    }
+
+    [Fact]
+    public void CanPreferTheApplicationIconForBrowsers()
+    {
+        var factory = new ActivityFactory(new AppOptions
+        {
+            Language = "en",
+            BrowserIconSource = "Application",
+        });
+
+        var activity = factory.Create(Track() with
+        {
+            IsBrowser = true,
+            ProgramIconUrl = "https://example.com/site.png",
+        });
+
+        Assert.NotEqual("https://example.com/site.png", activity?.Assets?.SmallImage);
+    }
+
+    [Theory]
+    [InlineData("Website")]
+    [InlineData("Browser")]
+    [InlineData("Application")]
+    public void NativePlayersKeepTheirProgramIconWhateverTheBrowserOptionSays(string browserIconSource)
+    {
+        var factory = new ActivityFactory(new AppOptions
+        {
+            Language = "en",
+            BrowserIconSource = browserIconSource,
+        });
+
+        var activity = factory.Create(Track() with
+        {
+            IsBrowser = false,
+            PlayerName = "Mornye",
+            PlayerExecutable = "C:\\Apps\\Mornye\\mornye.exe",
+            ProgramIconUrl = "https://example.com/mornye.png",
+        });
+
+        Assert.Equal("https://example.com/mornye.png", activity?.Assets?.SmallImage);
+    }
+
+    [Fact]
+    public void BrowserIconSourceFallsBackToWebsite()
+    {
+        var options = new AppOptions { BrowserIconSource = "  nope  " };
+        options.Normalize();
+
+        Assert.Equal("Website", options.BrowserIconSource);
+    }
 }

@@ -12,8 +12,9 @@ public enum TrayVisualState
 }
 
 /// <summary>
-/// Tray icons are drawn at runtime (no binary assets, no designer): a rounded square
-/// with either an equalizer or a pause glyph, encoded as a multi-size PNG icon.
+/// Los iconos de la bandeja se dibujan en tiempo de ejecución (sin recursos binarios ni
+/// diseñador): un cuadrado redondeado con la nota musical o la pausa, empaquetado como
+/// icono PNG en varios tamaños.
 /// </summary>
 internal static class TrayIcons
 {

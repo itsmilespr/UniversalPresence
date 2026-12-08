@@ -236,6 +236,7 @@ public sealed class UiStrings
         ["SettingsHistoryEntriesLabel"] = "Maximum entries (0 = unlimited):",
         ["SettingsUploadUrlLabel"] = "Self-hosted URL:",
         ["SettingsUploadKeyLabel"] = "Token / Client-ID:",
+        ["SettingsUploadKeyKeep"] = "Leave it empty to keep the saved key. Emptying this box does not delete it.",
         ["SettingsButton1Heading"] = "Button 1:",
         ["SettingsButton2Heading"] = "Button 2:",
         ["SettingsLastFmUserPlaceholder"] = "Username",
@@ -244,6 +245,21 @@ public sealed class UiStrings
         ["SettingsLastFmSecretLabel"] = "Shared secret:",
         ["SettingsLastFmUserLabel"] = "Username:",
         ["SettingsLastFmSessionLabel"] = "Session key:",
+
+        // --- Portadas: host propio e icono de navegador --------------------------
+        ["SettingsBrowserIconLabel"] = "Browsers: small icon",
+        ["SettingsBrowserIconWebsite"] = "Website icon",
+        ["SettingsBrowserIconBrowser"] = "Browser icon",
+        ["SettingsBrowserIconApplication"] = "Application icon",
+        ["SettingsBrowserIconHint"] = "Only affects sessions coming from a browser: every other player keeps showing its own icon. The website icon is the one the page publishes; the browser icon is the program's own logo.",
+        ["CoverHostTest"] = "Test server",
+        ["CoverHostTesting"] = "Testing…",
+        ["CoverHostProbeOk"] = "The server works: the test image was uploaded and deleted.",
+        ["CoverHostProbeUnauthorized"] = "The server rejected the token. Check the upload token in your host.",
+        ["CoverHostProbeMissingHost"] = "Enter the server URL first (https://…).",
+        ["CoverHostProbeFailed"] = "The server answered {0} to the upload.",
+        ["CoverHostProbeDeleteFailed"] = "Upload worked, but deleting the test image failed ({0}).",
+        ["CoverHostProbeUnreachable"] = "Could not reach the server ({0}).",
     };
 
     private static readonly Dictionary<string, string> Spanish = new(StringComparer.Ordinal)
@@ -401,6 +417,7 @@ public sealed class UiStrings
         ["SettingsHistoryEntriesLabel"] = "Entradas máximas (0 = sin límite):",
         ["SettingsUploadUrlLabel"] = "URL del host propio:",
         ["SettingsUploadKeyLabel"] = "Token / Client-ID:",
+        ["SettingsUploadKeyKeep"] = "Déjalo vacío para conservar la clave guardada: borrarla aquí no la elimina.",
         ["SettingsButton1Heading"] = "Botón 1:",
         ["SettingsButton2Heading"] = "Botón 2:",
         ["SettingsLastFmUserPlaceholder"] = "Usuario",
@@ -409,6 +426,21 @@ public sealed class UiStrings
         ["SettingsLastFmSecretLabel"] = "Shared secret:",
         ["SettingsLastFmUserLabel"] = "Usuario:",
         ["SettingsLastFmSessionLabel"] = "Session key:",
+
+        // --- Portadas: host propio e icono de navegador --------------------------
+        ["SettingsBrowserIconLabel"] = "Navegadores: icono pequeño",
+        ["SettingsBrowserIconWebsite"] = "Icono de la web",
+        ["SettingsBrowserIconBrowser"] = "Icono del navegador",
+        ["SettingsBrowserIconApplication"] = "Icono de la aplicación",
+        ["SettingsBrowserIconHint"] = "Solo afecta a las sesiones de un navegador: el resto de reproductores sigue mostrando su propio icono. El de la web es el que publica la página; el del navegador es el logo del programa.",
+        ["CoverHostTest"] = "Probar servidor",
+        ["CoverHostTesting"] = "Probando…",
+        ["CoverHostProbeOk"] = "El servidor funciona: la imagen de prueba se subió y se borró.",
+        ["CoverHostProbeUnauthorized"] = "El servidor rechazó la clave. Revisa el token de subida del host.",
+        ["CoverHostProbeMissingHost"] = "Escribe primero la URL del servidor (https://…).",
+        ["CoverHostProbeFailed"] = "El servidor respondió {0} al subir.",
+        ["CoverHostProbeDeleteFailed"] = "La subida funcionó, pero borrar la imagen de prueba falló ({0}).",
+        ["CoverHostProbeUnreachable"] = "No se pudo contactar con el servidor ({0}).",
     };
 
     private static readonly Dictionary<string, string> Portuguese = new(StringComparer.Ordinal)

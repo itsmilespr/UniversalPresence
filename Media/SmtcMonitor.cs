@@ -484,6 +484,7 @@ public sealed class SmtcMonitor : IDisposable
                 // y se conserva para que se suba/muestre.
                 IRandomAccessStreamReference? thumbnail;
                 string artworkDecision;
+                ArtworkInfo? siteIcon = null;
                 if (isTikTok)
                 {
                     // TikTok no está en los catálogos: se confía en su miniatura SMTC.
@@ -537,6 +538,21 @@ public sealed class SmtcMonitor : IDisposable
 
                     thumbnail = isReal ? media?.Thumbnail : null;
                     artworkDecision = isReal ? "browser-real" : "browser-ignored";
+
+                    // En esa misma miniatura el navegador publica el icono del sitio
+                    // (favicon). Cuando no es una portada real, ese archivo es justo lo que
+                    // el usuario puede preferir como icono pequeño en vez del logo del
+                    // navegador; se extrae aparte para no confundirlo con la carátula.
+                    if (!isReal
+                        && string.Equals(_options.BrowserIconSource, "Website", StringComparison.OrdinalIgnoreCase)
+                        && media?.Thumbnail is not null)
+                    {
+                        siteIcon = await ReadArtworkAsync(
+                                media.Thumbnail,
+                                $"siteicon|{aumid}|{mediaKey}",
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -594,6 +610,7 @@ public sealed class SmtcMonitor : IDisposable
                     IsCurrentSession = aumid.Length > 0 && string.Equals(aumid, currentAumid, StringComparison.OrdinalIgnoreCase),
                     Artwork = artwork,
                     ArtworkDecision = artworkDecision,
+                    SiteIcon = siteIcon,
                     IsPodcast = isPodcast,
                     IsBrowser = isBrowser,
                 };
@@ -854,47 +871,12 @@ public sealed class SmtcMonitor : IDisposable
     }
 
     /// <summary>
-    /// Detecta si la sesión proviene de un navegador web. Los navegadores exponen como
-    /// miniatura SMTC su propio icono o el favicon del sitio, no la portada real del álbum;
-    /// en ese caso se ignora la miniatura para dejar que la búsqueda en catálogo ponga
-    /// la portada correcta.
+    /// True cuando la sesión viene de un navegador. Se reconoce por motor (Chromium o Gecko)
+    /// y no por marca, para que un derivado nuevo no se cuele como reproductor nativo ni se
+    /// trate su favicon como portada.
     /// </summary>
-    private static bool IsBrowserPlayer(string aumid, PlayerIdentity identity)
-    {
-        var aumidLower = (aumid ?? string.Empty).ToLowerInvariant();
-        var nameLower = (identity.Name ?? string.Empty).ToLowerInvariant();
-        var execLower = (identity.ExecutablePath ?? string.Empty).ToLowerInvariant();
-        var fileLower = (identity.FileName ?? string.Empty).ToLowerInvariant();
-
-        string[] browserKeywords =
-        {
-            "brave", "chrome", "chromium", "msedge", "edge", "firefox", "opera",
-            "vivaldi", "arc", "safari", "waterfox", "librewolf", "tor", "yandex",
-            "duckduckgo", "whale", "naver", "floorp", "pale moon", "palemoon",
-            "basilisk", "seamonkey", "mullvad", "zen browser", "zen.exe"
-        };
-
-        foreach (var kw in browserKeywords)
-        {
-            if (aumidLower.Contains(kw, StringComparison.Ordinal)
-                || nameLower.Contains(kw, StringComparison.Ordinal)
-                || execLower.Contains(kw, StringComparison.Ordinal)
-                || fileLower.Contains(kw, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        // AUMIDs típicos de navegadores empaquetados.
-        if (aumidLower.Contains("microsoft.microsoftedge", StringComparison.Ordinal)
-            || aumidLower.Contains("google.chrome", StringComparison.Ordinal)
-            || aumidLower.Contains("mozilla.firefox", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return false;
-    }
+    private static bool IsBrowserPlayer(string aumid, PlayerIdentity identity) =>
+        BrowserDetector.IsBrowser(aumid, identity);
 
     /// <summary>
     /// Detecta si la sesión proviene de TikTok (app nativa o pestaña del navegador).
@@ -937,6 +919,31 @@ public sealed class SmtcMonitor : IDisposable
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Lee una miniatura con un límite corto. Si tarda más, la extracción sigue en segundo
+    /// plano (la caché deduplica el trabajo) y esta vuelta se publica sin ella, en lugar de
+    /// dejar el bucle esperando a que termine de decodificar.
+    /// </summary>
+    private async Task<ArtworkInfo?> ReadArtworkAsync(
+        IRandomAccessStreamReference reference,
+        string key,
+        CancellationToken cancellationToken)
+    {
+        var task = _artwork.GetAsync(reference, key, cancellationToken);
+        var completed = await Task.WhenAny(task, Task.Delay(250, cancellationToken)).ConfigureAwait(false);
+
+        if (completed == task)
+        {
+            return await task.ConfigureAwait(false);
+        }
+
+        _ = task.ContinueWith(
+            t => _log.Debug($"Lectura de imagen tardó más de 250 ms para '{key}'; se reintenta en la siguiente vuelta."),
+            TaskContinuationOptions.OnlyOnFaulted);
+
+        return null;
     }
 
     /// <summary>

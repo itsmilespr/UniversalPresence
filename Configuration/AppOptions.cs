@@ -316,6 +316,14 @@ public sealed class AppOptions
     /// <summary>Asset key for the small player badge (upload it in the Discord Developer Portal). Empty = no badge.</summary>
     public string PlayerAssetKey { get; set; } = "";
 
+    /// <summary>
+    /// Icono pequeño cuando la sesión viene de un navegador: "Website" usa el icono del
+    /// sitio que el navegador publica en la miniatura SMTC, "Browser" el icono del propio
+    /// navegador y "Application" el icono de la aplicación (o el asset configurado). No
+    /// afecta a los reproductores nativos, que siguen usando su propio icono.
+    /// </summary>
+    public string BrowserIconSource { get; set; } = "Website";
+
     /// <summary>Schema version for config migration.</summary>
     public int ConfigVersion { get; set; } = 3;
 
@@ -591,6 +599,10 @@ public sealed class AppOptions
         PlayerAssetKey = PlayerAssetKey?.Trim() ?? "";
         PauseAssetKey = PauseAssetKey?.Trim() ?? "";
         AppIconAssetKey = AppIconAssetKey?.Trim() ?? "";
+
+        BrowserIconSource = new[] { "Website", "Browser", "Application" }
+            .FirstOrDefault(value => string.Equals(value, BrowserIconSource?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? "Website";
         Artwork ??= new ArtworkOptions();
         Artwork.Normalize();
         Language = string.IsNullOrWhiteSpace(Language) ? "en" : Language.Trim();

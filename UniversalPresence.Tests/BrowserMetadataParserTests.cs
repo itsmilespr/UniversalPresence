@@ -54,4 +54,44 @@ public class BrowserMetadataParserTests
         Assert.Equal("Himno - Live", title);
         Assert.Equal("Ramonas", artist);
     }
+
+    [Fact]
+    public void RemovesLocalisedPromotionalSuffixes()
+    {
+        var (title, artist) = BrowserMetadataParser.Parse(
+            "Ramonas - Himno (Vídeo Oficial)", "", "Brave");
+
+        Assert.Equal("Himno", title);
+        Assert.Equal("Ramonas", artist);
+    }
+
+    [Fact]
+    public void RemovesAVideoPrefix()
+    {
+        var (title, artist) = BrowserMetadataParser.Parse(
+            "【MV】Ramonas - Himno", "", "Firefox");
+
+        Assert.Equal("Himno", title);
+        Assert.Equal("Ramonas", artist);
+    }
+
+    [Fact]
+    public void TakesTheArtistFromAnArtistBulletAlbumField()
+    {
+        var (title, artist) = BrowserMetadataParser.Parse(
+            "Himno", "Ramonas • Himnos", "Google Chrome");
+
+        Assert.Equal("Himno", title);
+        Assert.Equal("Ramonas", artist);
+    }
+
+    [Fact]
+    public void IgnoresAServiceNameUsedAsArtist()
+    {
+        var (title, artist) = BrowserMetadataParser.Parse(
+            "Ramonas - Himno", "YouTube Music", "Microsoft Edge");
+
+        Assert.Equal("Himno", title);
+        Assert.Equal("Ramonas", artist);
+    }
 }

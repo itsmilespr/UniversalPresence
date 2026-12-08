@@ -213,6 +213,24 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             return null;
         }
 
+        // Icono del sitio web: cuando el navegador publica un favicon en lugar de una
+        // portada, el usuario puede preferirlo al logo del navegador. La clave es el hash
+        // de la imagen, así que el mismo icono no se sube dos veces.
+        if (snapshot.IsBrowser
+            && snapshot.SiteIcon is not null
+            && string.Equals(_options.BrowserIconSource, "Website", StringComparison.OrdinalIgnoreCase))
+        {
+            var siteUrl = _programIcons.GetOrRequestArtwork(
+                snapshot.SiteIcon.Hash,
+                snapshot.SiteIcon,
+                OnProgramIconReady);
+
+            if (!string.IsNullOrWhiteSpace(siteUrl))
+            {
+                return snapshot with { ProgramIconUrl = siteUrl };
+            }
+        }
+
         var url = _programIcons.GetOrRequest(
             snapshot.AppUserModelId,
             snapshot.PlayerExecutable,

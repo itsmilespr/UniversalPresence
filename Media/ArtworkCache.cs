@@ -6,13 +6,12 @@ using Windows.Storage.Streams;
 namespace UniversalPresence.Media;
 
 /// <summary>
-/// Reads the SMTC thumbnail into memory and caches it on disk.
+/// Lee la miniatura SMTC, la normaliza y la guarda en disco.
 ///
-/// Discord cannot fetch loopback/local images: external asset URLs must be publicly
-/// reachable over HTTPS. So the extracted file is either served from a user-provided
-/// public base URL (Artwork.Mode = ExternalUrl) or the activity falls back to the
-/// Discord application icon. The bytes are cached regardless so --test can prove that
-/// the artwork was really read from the player.
+/// Discord no puede descargar imágenes locales ni de loopback: la URL del asset tiene que
+/// ser HTTPS pública. Por eso el archivo extraído se sirve desde la base pública del
+/// usuario (Artwork.Mode = ExternalUrl) o se sube al host de portadas. Los bytes se cachean
+/// igualmente para que --test pueda demostrar que la carátula se leyó del reproductor.
 /// </summary>
 public sealed class ArtworkCache
 {

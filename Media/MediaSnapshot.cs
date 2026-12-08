@@ -8,19 +8,19 @@ public enum PlaybackState
     Playing = 3,
 }
 
-/// <summary>Immutable view of one SMTC session at a point in time.</summary>
+/// <summary>Foto inmutable de una sesión SMTC en un instante.</summary>
 public sealed record MediaSnapshot
 {
-    /// <summary>Raw AppUserModelId reported by Windows. Never used to filter.</summary>
+    /// <summary>AppUserModelId tal cual lo publica Windows. Nunca se usa para filtrar.</summary>
     public string AppUserModelId { get; init; } = "";
 
-    /// <summary>Human readable player name (process / registered app / AUMID fallback).</summary>
+    /// <summary>Nombre legible del reproductor (proceso, app registrada o el propio AUMID).</summary>
     public string PlayerName { get; init; } = "";
 
-    /// <summary>Executable path when it could be resolved.</summary>
+    /// <summary>Ruta del ejecutable, cuando se pudo resolver.</summary>
     public string? PlayerExecutable { get; init; }
 
-    /// <summary>How the player name was obtained: override | appinfo | process | aumid | empty.</summary>
+    /// <summary>Cómo se obtuvo el nombre: override | appinfo | process | aumid | empty.</summary>
     public string PlayerNameSource { get; init; } = "";
 
     public string Title { get; init; } = "";
@@ -52,13 +52,20 @@ public sealed record MediaSnapshot
 
     public ArtworkInfo? Artwork { get; init; }
 
-    /// <summary>Public HTTPS cover URL (hosted SMTC cover or resolved catalog cover).</summary>
+    /// <summary>URL pública de la carátula (subida desde SMTC o encontrada en el catálogo).</summary>
     public string? PublicArtworkUrl { get; init; }
 
     /// <summary>Public HTTPS URL of the program's icon (uploaded cover).</summary>
     public string? ProgramIconUrl { get; init; }
 
-    /// <summary>How the cover was chosen: smtc, browser-ignored, browser-real, tiktok, none.</summary>
+    /// <summary>
+    /// Icono del sitio que publica un navegador en la miniatura SMTC, ya extraído a disco.
+    /// Solo se rellena cuando la miniatura no es una portada real y el usuario eligió usar
+    /// el icono de la web como icono pequeño.
+    /// </summary>
+    public ArtworkInfo? SiteIcon { get; init; }
+
+    /// <summary>Cómo se eligió la carátula: smtc, browser-ignored, browser-real, tiktok, override o none.</summary>
     public string ArtworkDecision { get; init; } = "unknown";
 
     /// <summary>

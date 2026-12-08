@@ -22,6 +22,23 @@ export default {
       return new Response(request.method === "HEAD" ? null : object.body, { headers });
     }
 
+    if (request.method === "DELETE" && url.pathname.startsWith("/covers/")) {
+      const token = request.headers.get("X-Upload-Token");
+      if (!env.UPLOAD_TOKEN || !token || token !== env.UPLOAD_TOKEN) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+
+      const key = decodeURIComponent(url.pathname.slice("/covers/".length));
+      if (!key || key.includes("..")) {
+        return new Response("Not found", { status: 404 });
+      }
+
+      // Borrado puntual (lo usa la prueba de conexión de la app para no dejar imágenes
+      // sueltas). La purga automática sigue siendo la que mantiene el bucket acotado.
+      await env.FILES.delete(key);
+      return new Response(null, { status: 204 });
+    }
+
     if (request.method === "POST" && url.pathname === "/upload") {
       const token = request.headers.get("X-Upload-Token");
       if (!env.UPLOAD_TOKEN || !token || token !== env.UPLOAD_TOKEN) {
@@ -124,7 +141,7 @@ export default {
       return new Response(null, {
         headers: {
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
           "Access-Control-Allow-Headers": "X-Upload-Token, Content-Type",
         },
       });

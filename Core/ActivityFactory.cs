@@ -155,7 +155,7 @@ public sealed class ActivityFactory
             {
                 LargeImage = ValidImage(largeImage),
                 LargeText = ClipNullable(largeText),
-                SmallImage = ValidImage(ResolveSmallImage(status, player, snapshot.PlayerExecutable, snapshot.ProgramIconUrl)),
+                SmallImage = ValidImage(ResolveSmallImage(status, player, snapshot.PlayerExecutable, snapshot.ProgramIconUrl, snapshot.IsBrowser)),
                 SmallText = ClipNullable(smallText),
             },
         };
@@ -223,9 +223,9 @@ public sealed class ActivityFactory
                 };
             }
 
-            // Freeze the progress bar at 0:00 while paused (Discord cannot freeze at
-            // an arbitrary position, so 0:00 is the closest we can get).
-            // The engine re-anchors this pair on every PauseRefreshSeconds tick.
+            // Barra congelada en 0:00 al pausar. Discord no sabe congelarla en una posición
+            // arbitraria, así que 0:00 es lo más parecido; el motor reancla este par cada
+            // PauseRefreshSeconds.
             var frozenStart = now + duration;
             return new DiscordTimestamps { Start = frozenStart, End = frozenStart + duration };
         }
@@ -242,12 +242,16 @@ public sealed class ActivityFactory
     }
 
     /// <summary>
-    /// Small badge priority: pause icon while paused, then the UniversalPresence app icon,
-    /// then the legacy per-player badge, then the program icon of the player.
+    /// Badge pequeño por prioridad: icono de pausa, icono del programa o del sitio web,
+    /// icono de la aplicación y, por último, el badge heredado del reproductor.
     /// </summary>
-    private string? ResolveSmallImage(PlaybackState status, string player, string? executablePath, string? programIconUrl)
+    private string? ResolveSmallImage(
+        PlaybackState status,
+        string player,
+        string? executablePath,
+        string? programIconUrl,
+        bool isBrowser)
     {
-        // 1️⃣  Icono de pausa (si corresponde)
         if (status == PlaybackState.Paused
             && _options.ShowPausedIcon
             && !string.IsNullOrWhiteSpace(_options.PauseAssetKey))
@@ -255,14 +259,18 @@ public sealed class ActivityFactory
             return _options.PauseAssetKey;
         }
 
-        // 2️⃣  Icono del programa que está reproduciendo (si está subido a un host público).
-        //     En algunas versiones de Discord IPC se renderiza; en otras se muestra placeholder.
-        if (string.IsNullOrWhiteSpace(_options.AppIconAssetKey) && !string.IsNullOrWhiteSpace(programIconUrl))
+        // El usuario puede preferir el icono de la aplicación al del navegador o al del
+        // sitio web cuando escucha música en el navegador.
+        var useProgramIcon = !(isBrowser
+            && string.Equals(_options.BrowserIconSource, "Application", StringComparison.OrdinalIgnoreCase));
+
+        if (useProgramIcon
+            && string.IsNullOrWhiteSpace(_options.AppIconAssetKey)
+            && !string.IsNullOrWhiteSpace(programIconUrl))
         {
             return programIconUrl;
         }
 
-        // 3️⃣  Fallback: icono de la propia aplicación o del badge del jugador
         if (!string.IsNullOrWhiteSpace(_options.AppIconAssetKey))
         {
             return _options.AppIconAssetKey;
@@ -306,20 +314,20 @@ public sealed class ActivityFactory
             return snapshot.PublicArtworkUrl;
         }
 
-        // 1. The real SMTC cover, served from the user's public HTTPS host.
+        // 1. La carátula real de SMTC, servida desde la base HTTPS pública del usuario.
         if (artwork.UsesExternalUrl && snapshot.Artwork is not null)
         {
             return $"{artwork.ExternalUrlBase}/{snapshot.Artwork.FileName}";
         }
 
-        // 2. A public cover: the uploaded SMTC artwork or a catalogue match. Discord can only
-        //    fetch public URLs, so both end up as https links resolved by the engine.
+        // 2. Una carátula pública: la subida desde SMTC o la encontrada en el catálogo.
+        //    Discord solo descarga URLs públicas, así que el motor resuelve ambas a https.
         if (artwork.ResolvesArtwork && !string.IsNullOrWhiteSpace(snapshot.PublicArtworkUrl))
         {
             return snapshot.PublicArtworkUrl;
         }
 
-        // 3. Uploaded asset key; empty lets Discord fall back to the application icon.
+        // 3. Asset subido al portal; vacío deja que Discord use el icono de la aplicación.
         return NullIfEmpty(artwork.FallbackAssetKey);
     }
 

@@ -4,6 +4,35 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.13.0] - 2026-12-08
+
+### Added
+- Ventana de Ajustes rediseñada: navegación lateral, tarjetas con esquinas suaves, cabecera
+  con degradado y tema claro/oscuro revisado. El tamaño se ajusta al área de trabajo de la
+  pantalla y cada sección se desplaza, así que ningún control queda fuera en portátiles
+  pequeños.
+- **Icono del sitio** en las sesiones de navegador: la app puede publicar el favicon de la
+  página en lugar del logo del navegador (`BrowserIconSource`, por defecto `Website`).
+- Botón **Probar servidor** en Portadas: sube una imagen de prueba al host propio y la borra,
+  así una URL o un token equivocados se ven al momento.
+- Guía paso a paso del host propio de portadas en `cover-host/README.md` (Cloudflare + R2).
+- El host acepta `DELETE /covers/<clave>` con token, para retirar una portada concreta.
+
+### Changed
+- Detección de navegadores por motor (Chromium y Gecko) en lugar de por lista de marcas: los
+  derivados nuevos (Zen, Floorp, LibreWolf, Arc, Whale…) se reconocen sin tocar el código.
+- Limpieza de los metadatos de navegador más universal: sufijos y prefijos en varios idiomas,
+  campos con formato «Artista • Álbum» y nombres de servicio usados como artista.
+
+### Fixed
+- El icono del reproductor ya no desaparece al actualizar: la caché de iconos conserva su
+  formato y, si la imagen ya estaba subida, se reutiliza su URL en lugar de exigir una subida
+  nueva (que fallaba con el host caído o sin token).
+- Guardar Ajustes con el campo del token vacío ya no borra la clave guardada.
+- En modo `Application` el icono del programa ya no sustituye al de la aplicación cuando la
+  sesión viene de un navegador; los reproductores que no son navegadores mantienen su icono
+  con cualquiera de las tres opciones.
+
 ## [1.12.0] - 2026-12-08
 
 ### Added
