@@ -92,9 +92,13 @@ jobs:
             if ($lines[$i].StartsWith($prefix)) { $start = $i; break }
           }
 
+          # gh no renombra assets con «#» (eso solo cambia la etiqueta); se copia el
+          # binario ARM64 con su nombre definitivo antes de adjuntarlo.
+          Copy-Item 'dist-arm64/UniversalPresence.exe' 'dist-arm64/UniversalPresence-arm64.exe' -Force
+
           $assets = @(
             'dist/UniversalPresence.exe',
-            'dist-arm64/UniversalPresence.exe#UniversalPresence-arm64.exe',
+            'dist-arm64/UniversalPresence-arm64.exe',
             'publish-installer/UniversalPresence-Setup.exe'
           )
 
