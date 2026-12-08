@@ -45,25 +45,30 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             ? ""
             : $"{TrackKey(snapshot)}|{snapshot.PlayCount}";
 
-        if (!_options.ListeningHistory
-            || snapshot is not { Status: PlaybackState.Playing }
+        // «Guardar historial» y Last.fm son ajustes independientes: apagar el archivo
+        // local (history.jsonl) no debe dejar de scrobblear ni de actualizar «escuchando
+        // ahora». La clave común evita contar dos veces la misma pista en ambos sitios.
+        if (snapshot is not { Status: PlaybackState.Playing }
             || activity is null
             || string.Equals(historyKey, _lastLoggedKey, StringComparison.Ordinal))
         {
             return;
         }
 
-        try
+        if (_options.ListeningHistory)
         {
-            _history.Record(
-                snapshot.Title,
-                snapshot.Artist,
-                snapshot.Album,
-                snapshot.PlayerName,
-                DateTimeOffset.UtcNow,
-                (long)snapshot.Duration.TotalMilliseconds);
+            try
+            {
+                _history.Record(
+                    snapshot.Title,
+                    snapshot.Artist,
+                    snapshot.Album,
+                    snapshot.PlayerName,
+                    DateTimeOffset.UtcNow,
+                    (long)snapshot.Duration.TotalMilliseconds);
+            }
+            catch { }
         }
-        catch { }
 
         // Scrobble de la pista anterior, ya con el tiempo que sonó de verdad: la regla de
         // Last.fm decide dentro del servicio si merece la pena enviarlo.
