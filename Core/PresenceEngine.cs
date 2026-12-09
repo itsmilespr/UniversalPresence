@@ -98,6 +98,16 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// <summary>Raised when the tray needs to repaint; fires on a worker thread.</summary>
     public event Action? Updated;
 
+    // 1 mientras el usuario espera la confirmación de «resincronizar ahora»: el aviso de la
+    // bandeja sale cuando Discord acepta la actividad, no al pulsar el botón.
+    private int _manualResync;
+
+    /// <summary>
+    /// Termina una resincronización manual: <c>true</c> si Discord aceptó la actividad.
+    /// Se dispara desde el hilo de publicación; la bandeja lo pasa a su hilo.
+    /// </summary>
+    public event Action<bool>? ResyncFinished;
+
     public bool Paused => _paused;
 
     public MediaSnapshot? LastSnapshot => _lastSnapshot;
@@ -222,7 +232,14 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// </summary>
     public void RequestResync()
     {
+        // Un icono o una portada que fallaron hace un momento se reintentan: es el caso
+        // típico en el que Discord se quedó sin imagen y el usuario pulsa aquí.
+        _externalAssets.InvalidateFailures();
+        _programIcons.InvalidateFailures();
+        _artworkUpload.InvalidateFailures();
+
         _desiredKey = null;
+        Interlocked.Exchange(ref _manualResync, 1);
         Interlocked.Exchange(ref _forceRepublish, 1);
         _signal.Set();
         _log.Info("Resincronización manual solicitada.");

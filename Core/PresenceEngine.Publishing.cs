@@ -365,6 +365,13 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                 {
                     _publishedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+                    // «Resincronizar ahora»: el aviso de la bandeja sale cuando Discord
+                    // acepta la actividad, no en el momento de pulsar el botón.
+                    if (Interlocked.Exchange(ref _manualResync, 0) == 1)
+                    {
+                        ResyncFinished?.Invoke(true);
+                    }
+
                     if (request.Activity is not null)
                     {
                         _publishedPosition = request.Position;
@@ -389,6 +396,11 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     // También para los borrados (Activity null): si no, un "quitar la
                     // presencia" fallido dejaría la canción anterior fija en Discord.
                     _desiredKey = null;
+
+                    if (Interlocked.Exchange(ref _manualResync, 0) == 1)
+                    {
+                        ResyncFinished?.Invoke(false);
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

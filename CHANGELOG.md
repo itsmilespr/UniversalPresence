@@ -4,6 +4,16 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.13.1] - 2026-12-09
+
+### Fixed
+- «Resincronizar ahora» reintenta los iconos y las portadas que fallaron hace un momento
+  (antes solo reenviaba la misma actividad) y avisa en la bandeja cuando Discord acepta el
+  envío, o cuando no está conectado.
+- «Volver a buscar la portada» pide una imagen distinta de la que ya se ve. Antes el
+  catálogo devolvía siempre la misma y el botón parecía no hacer nada; ahora prueba todas
+  las fuentes y, si no hay otra, lo dice.
+
 ## [1.13.0] - 2026-12-08
 
 ### Added

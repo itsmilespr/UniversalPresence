@@ -187,6 +187,51 @@ public sealed class TrayApplicationContext : ApplicationContext
         };
 
         _engine.Updated += OnEngineUpdated;
+
+        // Resultado de «volver a buscar portada»: sin este aviso el usuario no sabía si la
+        // búsqueda había encontrado otra imagen o no había nada mejor.
+        // Confirmación de «resincronizar ahora»: el aviso sale cuando Discord acepta la
+        // actividad (o cuando no está conectado), no al pulsar el botón.
+        _engine.ResyncFinished += sent =>
+        {
+            try
+            {
+                _dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _notifyIcon?.ShowBalloonTip(
+                        3_000,
+                        _ui.AppName,
+                        _strings[sent ? "ResyncDone" : "ResyncFailed"],
+                        sent ? ToolTipIcon.Info : ToolTipIcon.Warning);
+                    UpdateUi();
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // El despachador ya no existe: la app se está cerrando.
+            }
+        };
+
+        _engine.CoverSearchFinished += found =>
+        {
+            try
+            {
+                _dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _notifyIcon?.ShowBalloonTip(
+                        3_000,
+                        _ui.AppName,
+                        _strings[found ? "CoverSearchDone" : "CoverSearchNone"],
+                        ToolTipIcon.Info);
+                    UpdateUi();
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // El despachador ya no existe: la app se está cerrando.
+            }
+        };
+
         _engine.Start();
 
         _log.Info("Tray icon created; waiting for SMTC sessions.");

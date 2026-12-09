@@ -20,6 +20,17 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     private volatile string? _lastLookupKey;
 
     private volatile string? _lastLookupUrl;
+
+    // Pista cuya portada pidió cambiar el usuario desde la bandeja: en ese caso se busca una
+    // imagen distinta de la actual y se avisa del resultado. Se compara con la clave de la
+    // búsqueda para que el aviso no salga en otra canción si la búsqueda no llegó a empezar.
+    private volatile string? _manualCoverKey;
+
+    /// <summary>
+    /// Termina una búsqueda manual de portada: <c>true</c> si se encontró otra imagen.
+    /// Se dispara desde un hilo de fondo; la bandeja lo pasa a su hilo.
+    /// </summary>
+    public event Action<bool>? CoverSearchFinished;
     // Resoluciones de portada en segundo plano: el bucle nunca espera a la red.
     // La clave queda reservada mientras hay una subida, búsqueda o conversión en curso.
     private readonly ConcurrentDictionary<string, byte> _resolvingCovers = new(StringComparer.Ordinal);
@@ -545,17 +556,43 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
     private async Task LookupCoverAsync(MediaSnapshot snapshot, string key)
     {
+        // «Volver a buscar portada» pide una imagen distinta de la que ya se ve: el catálogo
+        // devuelve siempre la misma, así que en ese caso se prueban todas las fuentes y se
+        // descarta la actual. Sin esto el botón parecía no hacer nada.
+        var manual = string.Equals(_manualCoverKey, key, StringComparison.Ordinal);
+
+        if (manual)
+        {
+            _manualCoverKey = null;
+        }
+
         try
         {
-            var rawUrl = await _artworkLookup
-                .ResolveAsync(snapshot.Title, snapshot.Artist, snapshot.Album, _cts.Token)
-                .ConfigureAwait(false);
+            var rawUrl = manual
+                ? await _artworkLookup
+                    .ResolveAlternativeAsync(
+                        snapshot.Title,
+                        snapshot.Artist,
+                        snapshot.Album,
+                        _lastSnapshot?.PublicArtworkUrl,
+                        _cts.Token)
+                    .ConfigureAwait(false)
+                : await _artworkLookup
+                    .ResolveAsync(snapshot.Title, snapshot.Artist, snapshot.Album, _cts.Token)
+                    .ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(rawUrl))
             {
                 // La búsqueda manual no encontró nada mejor: se vuelve a la carátula del
                 // reproductor en lugar de dejar la pista sin portada.
                 ClearCatalogPreference(key);
+
+                if (manual)
+                {
+                    _log.Info($"No hay otra portada para «{snapshot.Title}»; se mantiene la actual.");
+                    CoverSearchFinished?.Invoke(false);
+                }
+
                 return;
             }
 
@@ -569,6 +606,12 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             // en el RPC de escritorio, así que se envía la URL cruda: la conversión a mp:
             // no renderizaba en el cliente y la portada no aparecía.
             _lastLookupUrl = rawUrl;
+
+            if (manual)
+            {
+                _log.Info($"Portada cambiada para «{snapshot.Title}»: {rawUrl}");
+                CoverSearchFinished?.Invoke(true);
+            }
 
             Interlocked.Exchange(ref _forceRepublish, 1);
             _signal.Set();
@@ -628,6 +671,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _lastLookupKey = null;
         _lastLookupUrl = null;
         _desiredKey = null;
+        _manualCoverKey = $"{snapshot.Title}|{snapshot.Artist}|{snapshot.Album}";
         Interlocked.Exchange(ref _forceRepublish, 1);
         _signal.Set();
         _log.Info($"Buscando de nuevo la portada de «{snapshot.Title}».");

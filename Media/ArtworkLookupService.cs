@@ -143,6 +143,91 @@ public sealed class ArtworkLookupService
         }
     }
 
+    /// <summary>
+    /// Portada distinta de <paramref name="current"/> para la misma pista. «Volver a buscar
+    /// portada» la usa porque el catálogo devuelve siempre la misma imagen: se consultan
+    /// todas las fuentes y se descarta la que ya se está mostrando.
+    /// </summary>
+    public async Task<string?> ResolveAlternativeAsync(
+        string title,
+        string artist,
+        string album,
+        string? current,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(title)
+            || (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(album)))
+        {
+            return null;
+        }
+
+        var key = $"{title}\u001f{artist}\u001f{album}".ToLowerInvariant();
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var wait = _lastRequestAt + MinimumInterval - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+            }
+
+            var candidates = new List<string>();
+
+            var found = await Task.WhenAll(
+                    SearchItunesAsync(title, artist, album, cancellationToken),
+                    SearchDeezerAsync(title, artist, album, cancellationToken))
+                .ConfigureAwait(false);
+
+            candidates.AddRange(found
+                .Where(url => !string.IsNullOrWhiteSpace(url))
+                .Select(url => url!));
+
+            // Las dos capas de metadatos solo se consultan aquí: en la búsqueda normal
+            // añadirían latencia a cada cambio de canción.
+            if (!string.IsNullOrWhiteSpace(artist))
+            {
+                var archive = await SearchMusicBrainzAsync(title, artist, cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(archive))
+                {
+                    candidates.Add(archive);
+                }
+
+                var lastFm = await SearchLastFmAsync(title, artist, cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(lastFm))
+                {
+                    candidates.Add(lastFm);
+                }
+            }
+
+            _lastRequestAt = DateTimeOffset.UtcNow;
+
+            var pick = candidates.FirstOrDefault(url =>
+                !string.Equals(url, current, StringComparison.OrdinalIgnoreCase));
+
+            if (pick is not null)
+            {
+                // La siguiente vuelta del bucle ya sirve esta portada desde la caché.
+                _cache.Set(key, pick);
+            }
+
+            return pick;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Debug($"Búsqueda alternativa de portada falló: {ex.Message}");
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<string?> SearchAsync(
         string title,
         string artist,

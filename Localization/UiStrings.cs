@@ -157,6 +157,10 @@ public sealed class UiStrings
         ["ResyncNow"] = "Resync now",
         ["RefreshCover"] = "Search for the cover again",
         ["CoverSearchStarted"] = "Searching for another cover…",
+        ["CoverSearchDone"] = "Cover updated",
+        ["CoverSearchNone"] = "No other cover found; the current one stays",
+        ["ResyncDone"] = "Presence sent to Discord again",
+        ["ResyncFailed"] = "Discord is not connected; it will retry on its own",
 
         // --- Registro --------------------------------------------------------------
         ["LogOpen"] = "View log…",
@@ -344,6 +348,10 @@ public sealed class UiStrings
         ["ResyncNow"] = "Resincronizar ahora",
         ["RefreshCover"] = "Volver a buscar la portada",
         ["CoverSearchStarted"] = "Buscando otra portada…",
+        ["CoverSearchDone"] = "Portada actualizada",
+        ["CoverSearchNone"] = "No se encontró otra portada; se mantiene la actual",
+        ["ResyncDone"] = "Presencia reenviada a Discord",
+        ["ResyncFailed"] = "Discord no está conectado; se reintentará solo",
         ["LogOpen"] = "Ver registro…",
         ["LogTitle"] = "Universal Presence — Registro de actividad",
         ["LogSubtitle"] = "Lee, filtra y comparte el registro sin salir de la app",
