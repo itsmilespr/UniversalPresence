@@ -3,42 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Universal Presence — Rich Presence for Discord, no whitelists</title>
-<meta name="description" content="Show on Discord what you are listening to on Windows: any player, with cover art, progress bar and icon. A single .exe, no account or setup.">
+<title>Universal Presence — Rich Presence for Discord, any Windows player</title>
+<meta name="description" content="Show on Discord what you are listening to on Windows: any player, with cover art, progress bar, player icon and floating overlay. Installer or portable .exe.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0a0a12">
+<meta name="theme-color" content="#080910">
 <link rel="icon" type="image/png" href="assets/icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Universal Presence — Your music on Discord, from any player">
-<meta property="og:description" content="Rich Presence for Discord based on Windows SMTC. Cover art, progress and player icon. A single .exe, nothing to configure.">
+<meta property="og:description" content="Rich Presence for Discord based on Windows SMTC. Cover art, drift-free progress bar, player icon and zero whitelists.">
 <meta property="og:image" content="https://itsmilespr.github.io/UniversalPresence/assets/icon.png">
 <meta property="og:url" content="https://itsmilespr.github.io/UniversalPresence/">
 <style>
   :root {
-    --bg: #07070c;
+    --bg: #07080f;
+    --bg-elev: #0e101b;
     --panel: rgba(255, 255, 255, .035);
-    --panel-strong: rgba(255, 255, 255, .06);
+    --panel-strong: rgba(255, 255, 255, .065);
     --line: rgba(255, 255, 255, .09);
-    --line-strong: rgba(255, 255, 255, .16);
-    --text: #f4f4fa;
-    --muted: #a5a5bd;
-    --brand: #7c6cff;
-    --brand-soft: #b3a4ff;
+    --line-strong: rgba(255, 255, 255, .18);
+    --text: #f4f5fb;
+    --muted: #a6aac2;
+    --soft: #787d96;
+    --brand: #5865f2;
+    --brand-bright: #7c86ff;
+    --brand-soft: #b8beff;
     --mint: #6ee7b7;
-    --radius: 18px;
-    --max: 1120px;
+    --cyan: #5eead4;
+    --radius: 20px;
+    --max: 1140px;
   }
 
   * { box-sizing: border-box; }
-
   html { scroll-behavior: smooth; }
 
   body {
     margin: 0;
-    background:
-      radial-gradient(900px 420px at 18% -10%, rgba(124,108,255,.22), transparent 62%),
-      radial-gradient(700px 360px at 86% 0%, rgba(79,140,255,.16), transparent 65%),
-      var(--bg);
+    background: var(--bg);
     color: var(--text);
     font-family: "Segoe UI Variable Display", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
     line-height: 1.6;
@@ -55,7 +55,7 @@
     background: var(--brand);
     color: #fff;
     padding: 12px 18px;
-    z-index: 100;
+    z-index: 120;
     border-radius: 0 0 12px 0;
   }
   .skip:focus { left: 0; }
@@ -63,25 +63,27 @@
   .glow {
     position: fixed;
     inset: 0 0 auto 0;
-    height: 900px;
+    height: 920px;
     pointer-events: none;
     background:
-      radial-gradient(680px 380px at 22% 0%, rgba(124, 108, 255, .28), transparent 70%),
-      radial-gradient(560px 320px at 82% 6%, rgba(79, 140, 255, .18), transparent 72%),
-      radial-gradient(900px 420px at 50% 118%, rgba(124, 108, 255, .12), transparent 70%);
-    z-index: -1;
+      radial-gradient(760px 420px at 18% -4%, rgba(88, 101, 242, .30), transparent 68%),
+      radial-gradient(620px 360px at 84% 6%, rgba(94, 234, 212, .14), transparent 72%),
+      radial-gradient(960px 440px at 50% 110%, rgba(124, 134, 255, .12), transparent 70%);
+    z-index: -2;
   }
 
-  .grain {
+  .grid-bg {
     position: fixed;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    opacity: .35;
-    background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1px);
-    background-size: 26px 26px;
-    mask-image: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 55%);
-    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .55), transparent 55%);
+    opacity: .26;
+    background-image:
+      linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 80% 55% at 50% 10%, #000 30%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 10%, #000 30%, transparent 100%);
   }
 
   .wrap {
@@ -91,32 +93,32 @@
     padding: 0 24px;
   }
 
-  /* ---------- Header ---------- */
+  /* ---------- Navbar ---------- */
 
   header.nav {
     position: sticky;
     top: 0;
-    z-index: 50;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    background: rgba(7, 7, 12, .72);
+    z-index: 60;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    background: rgba(7, 8, 15, .74);
     border-bottom: 1px solid var(--line);
   }
 
   .nav-inner {
     display: flex;
     align-items: center;
-    gap: 28px;
-    height: 66px;
+    gap: 20px;
+    height: 68px;
   }
 
   .brand {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 11px;
     text-decoration: none;
-    font-weight: 650;
-    letter-spacing: -.01em;
+    font-weight: 700;
+    letter-spacing: -.015em;
     font-size: 1rem;
   }
 
@@ -124,14 +126,14 @@
     width: 30px;
     height: 30px;
     border-radius: 9px;
-    box-shadow: 0 4px 16px rgba(124, 108, 255, .45);
+    box-shadow: 0 6px 18px rgba(88, 101, 242, .45);
   }
 
   nav.links {
     display: flex;
     gap: 22px;
     margin-left: auto;
-    font-size: .92rem;
+    font-size: .9rem;
   }
 
   nav.links a {
@@ -139,8 +141,66 @@
     text-decoration: none;
     transition: color .15s ease;
   }
-
   nav.links a:hover { color: var(--text); }
+
+  .nav-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid var(--line);
+  }
+
+  .lang-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 650;
+    padding: 5px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+
+  .lang-switch button.active {
+    background: rgba(88, 101, 242, .28);
+    color: #fff;
+  }
+
+  .menu-toggle {
+    display: none;
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,.04);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 8px 10px;
+    cursor: pointer;
+  }
+
+  .mobile-nav {
+    display: none;
+    padding: 12px 24px 18px;
+    border-top: 1px solid var(--line);
+    background: rgba(10, 11, 20, .96);
+  }
+
+  .mobile-nav.open { display: grid; gap: 10px; }
+  .mobile-nav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: .95rem;
+    padding: 6px 0;
+  }
+  .mobile-nav a:hover { color: var(--text); }
 
   /* ---------- Buttons ---------- */
 
@@ -148,27 +208,26 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    padding: 13px 20px;
+    gap: 9px;
+    padding: 12px 19px;
     border-radius: 12px;
-    font-size: .95rem;
-    font-weight: 600;
+    font-size: .93rem;
+    font-weight: 620;
     text-decoration: none;
     border: 1px solid transparent;
+    cursor: pointer;
     transition: transform .15s ease, box-shadow .2s ease, background .15s ease, border-color .15s ease;
     white-space: nowrap;
   }
-
   .btn:active { transform: translateY(1px); }
 
   .btn-primary {
     color: #fff;
-    background: linear-gradient(135deg, #8b7bff, #6250ff 55%, #4f8cff);
-    box-shadow: 0 10px 26px rgba(96, 82, 255, .38), inset 0 1px 0 rgba(255, 255, 255, .25);
+    background: linear-gradient(135deg, #7480ff 0%, #5865f2 55%, #4654e8 100%);
+    box-shadow: 0 12px 28px rgba(88, 101, 242, .4), inset 0 1px 0 rgba(255,255,255,.26);
   }
-
   .btn-primary:hover {
-    box-shadow: 0 14px 34px rgba(96, 82, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .3);
+    box-shadow: 0 16px 36px rgba(88, 101, 242, .52), inset 0 1px 0 rgba(255,255,255,.32);
     transform: translateY(-1px);
   }
 
@@ -177,38 +236,37 @@
     background: rgba(255, 255, 255, .04);
     border-color: var(--line);
   }
-
   .btn-ghost:hover {
-    background: rgba(255, 255, 255, .08);
+    background: rgba(255, 255, 255, .085);
     border-color: var(--line-strong);
   }
 
-  .btn svg { flex: none; }
+  .btn-sm { padding: 9px 14px; font-size: .85rem; }
 
   /* ---------- Hero ---------- */
 
   .hero {
     display: grid;
-    grid-template-columns: 1.04fr .96fr;
-    gap: 64px;
+    grid-template-columns: 1.05fr .95fr;
+    gap: 56px;
     align-items: center;
-    padding: 92px 0 84px;
+    padding: 86px 0 74px;
   }
 
   .eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 9px;
-    font-size: .78rem;
+    font-size: .77rem;
     letter-spacing: .08em;
     text-transform: uppercase;
     color: var(--brand-soft);
-    background: rgba(124, 108, 255, .1);
-    border: 1px solid rgba(124, 108, 255, .28);
-    padding: 7px 13px;
+    background: rgba(88, 101, 242, .12);
+    border: 1px solid rgba(124, 134, 255, .32);
+    padding: 7px 14px;
     border-radius: 999px;
     margin: 0 0 22px;
-    font-weight: 600;
+    font-weight: 650;
   }
 
   .eyebrow .pulse {
@@ -216,68 +274,102 @@
     height: 7px;
     border-radius: 50%;
     background: var(--mint);
-    box-shadow: 0 0 0 4px rgba(110, 231, 183, .15);
+    box-shadow: 0 0 0 4px rgba(110, 231, 183, .16);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(110, 231, 183, .16); }
+    50% { box-shadow: 0 0 0 8px rgba(110, 231, 183, .05); }
   }
 
   h1 {
-    font-size: clamp(2.45rem, 5.4vw, 4rem);
-    line-height: 1.06;
-    letter-spacing: -.035em;
-    margin: 0 0 22px;
-    font-weight: 700;
+    font-size: clamp(2.5rem, 5.2vw, 4.1rem);
+    line-height: 1.05;
+    letter-spacing: -.036em;
+    margin: 0 0 20px;
+    font-weight: 740;
   }
 
   h1 .grad {
-    background: linear-gradient(100deg, #b8a8ff 0%, #8f7dff 45%, #6ea8ff 100%);
+    background: linear-gradient(100deg, #d1d5ff 0%, #8f98ff 46%, #6ee7b7 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
 
   .lede {
-    font-size: 1.08rem;
+    font-size: 1.07rem;
     color: var(--muted);
     max-width: 540px;
-    margin: 0 0 30px;
+    margin: 0 0 28px;
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 18px;
+    gap: 11px;
+    margin-bottom: 16px;
   }
 
   .fine {
-    font-size: .84rem;
-    color: #7f7f97;
+    font-size: .83rem;
+    color: var(--soft);
     margin: 0;
   }
 
-  /* ---------- Discord mock ---------- */
+  /* ---------- Interactive Discord Preview ---------- */
 
   .mock-wrap {
     position: relative;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
   }
 
   .mock-wrap::before {
     content: "";
     position: absolute;
-    inset: 8% 6% -6% 6%;
-    background: radial-gradient(closest-side, rgba(124, 108, 255, .35), transparent 78%);
-    filter: blur(26px);
+    inset: 6% 4% -6% 4%;
+    background: radial-gradient(closest-side, rgba(88, 101, 242, .42), transparent 78%);
+    filter: blur(30px);
     z-index: -1;
+  }
+
+  .demo-tabs {
+    display: inline-flex;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid var(--line);
+  }
+
+  .demo-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .demo-tab.active {
+    background: rgba(88, 101, 242, .28);
+    color: #fff;
   }
 
   .dc {
     width: 100%;
-    max-width: 404px;
-    border-radius: 16px;
-    background: #1e1f22;
-    border: 1px solid rgba(255, 255, 255, .07);
-    box-shadow: 0 28px 70px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 255, 255, .05) inset;
+    max-width: 420px;
+    border-radius: 18px;
+    background: #1b1d24;
+    border: 1px solid rgba(255, 255, 255, .09);
+    box-shadow: 0 32px 80px rgba(0, 0, 0, .65), 0 1px 0 rgba(255, 255, 255, .06) inset;
     overflow: hidden;
     font-family: "gg sans", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   }
@@ -287,9 +379,9 @@
     align-items: center;
     gap: 9px;
     padding: 13px 16px 11px;
-    font-size: .7rem;
+    font-size: .71rem;
     font-weight: 700;
-    letter-spacing: .09em;
+    letter-spacing: .08em;
     text-transform: uppercase;
     color: #b5bac1;
     border-bottom: 1px solid rgba(255, 255, 255, .06);
@@ -300,33 +392,55 @@
     height: 7px;
     border-radius: 50%;
     background: #23a55a;
-    box-shadow: 0 0 0 3px rgba(35, 165, 90, .18);
+    box-shadow: 0 0 0 3px rgba(35, 165, 90, .2);
   }
 
   .dc-body {
     display: flex;
-    gap: 14px;
+    gap: 15px;
     padding: 16px;
     align-items: flex-start;
   }
 
   .dc-cover {
     position: relative;
-    width: 84px;
-    height: 84px;
-    border-radius: 10px;
+    width: 90px;
+    height: 90px;
+    border-radius: 12px;
     flex: none;
-    background:
-      radial-gradient(120% 120% at 15% 0%, #9b8cff 0%, #6d5efc 38%, #2b2560 100%);
     display: grid;
     place-items: center;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, .48);
+    transition: background .35s ease;
+    overflow: visible;
   }
 
-  .dc-cover span {
-    font-size: 2.1rem;
-    color: rgba(255, 255, 255, .92);
-    text-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  .dc-cover-art {
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(120% 120% at 15% 0%, #9b8cff 0%, #5865f2 45%, #24214d 100%);
+  }
+
+  .dc-cover-art::after {
+    content: "";
+    position: absolute;
+    inset: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: inset 0 0 0 10px rgba(0,0,0,.18);
+  }
+
+  .dc-cover-art span {
+    position: relative;
+    z-index: 1;
+    font-size: 2rem;
+    color: rgba(255, 255, 255, .95);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, .35);
   }
 
   .dc-badge {
@@ -336,20 +450,21 @@
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    background: #111214;
-    border: 2px solid #1e1f22;
+    background: #111216;
+    border: 2.5px solid #1b1d24;
     display: grid;
     place-items: center;
-    overflow: hidden;
+    font-size: .72rem;
+    font-weight: 700;
+    color: #fff;
+    z-index: 2;
   }
-
-  .dc-badge img { width: 20px; height: 20px; border-radius: 50%; }
 
   .dc-info { min-width: 0; flex: 1; }
 
   .dc-title {
-    font-weight: 650;
-    font-size: .98rem;
+    font-weight: 700;
+    font-size: .99rem;
     color: #f2f3f5;
     white-space: nowrap;
     overflow: hidden;
@@ -362,15 +477,15 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    margin-top: 1px;
+    margin-top: 2px;
   }
 
   .pill {
     font-size: .68rem;
     font-weight: 700;
-    color: #c7bfff;
-    background: rgba(124, 108, 255, .18);
-    border: 1px solid rgba(124, 108, 255, .35);
+    color: #d4d8ff;
+    background: rgba(88, 101, 242, .25);
+    border: 1px solid rgba(124, 134, 255, .42);
     border-radius: 999px;
     padding: 1px 7px;
   }
@@ -378,7 +493,7 @@
   .dc-album {
     font-size: .76rem;
     color: #8f939b;
-    margin-top: 4px;
+    margin-top: 3px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -389,24 +504,23 @@
     height: 4px;
     border-radius: 999px;
     background: rgba(255, 255, 255, .12);
-    margin-top: 13px;
+    margin-top: 12px;
     overflow: hidden;
   }
 
-  .dc-bar::after {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
+  .dc-bar-fill {
+    height: 100%;
     width: 46%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #a99bff, #7c6cff);
+    background: linear-gradient(90deg, #98a2ff, #5865f2);
+    transition: width .4s linear;
   }
 
   .dc-times {
     display: flex;
     justify-content: space-between;
     font-size: .68rem;
-    color: #7f838b;
+    color: #8b909a;
     margin-top: 5px;
     font-variant-numeric: tabular-nums;
   }
@@ -415,18 +529,34 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-top: 10px;
+    margin-top: 8px;
     font-size: .72rem;
-    color: #9a9fa8;
+    color: #a6abb6;
   }
 
-  .dc-player img { width: 13px; height: 13px; border-radius: 4px; }
+  .dc-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 0 16px 15px;
+  }
+
+  .dc-btn {
+    text-align: center;
+    font-size: .76rem;
+    font-weight: 600;
+    color: #e4e6eb;
+    background: rgba(255, 255, 255, .07);
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
 
   /* ---------- Sections ---------- */
 
-  section { padding: 74px 0; }
+  section { padding: 72px 0; }
 
-  .section-head { max-width: 660px; margin-bottom: 40px; }
+  .section-head { max-width: 680px; margin-bottom: 38px; }
 
   .kicker {
     font-size: .76rem;
@@ -434,22 +564,169 @@
     text-transform: uppercase;
     color: var(--brand-soft);
     font-weight: 700;
-    margin: 0 0 12px;
+    margin: 0 0 10px;
   }
 
   h2 {
-    font-size: clamp(1.7rem, 3.4vw, 2.4rem);
-    line-height: 1.15;
-    letter-spacing: -.025em;
+    font-size: clamp(1.75rem, 3.4vw, 2.45rem);
+    line-height: 1.14;
+    letter-spacing: -.028em;
     margin: 0 0 12px;
-    font-weight: 680;
+    font-weight: 700;
   }
 
-  .section-head p {
-    color: var(--muted);
-    margin: 0;
-    font-size: 1rem;
+  .section-head p { color: var(--muted); margin: 0; font-size: 1rem; }
+
+  /* ---------- App Showcase ---------- */
+
+  .showcase {
+    background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015));
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 26px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .42);
   }
+
+  .showcase-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 22px;
+  }
+
+  .showcase-tab {
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,.03);
+    color: var(--muted);
+    font: inherit;
+    font-size: .86rem;
+    font-weight: 600;
+    padding: 8px 15px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all .15s ease;
+  }
+
+  .showcase-tab.active {
+    background: rgba(88, 101, 242, .22);
+    border-color: rgba(124, 134, 255, .5);
+    color: #fff;
+  }
+
+  .showcase-panel { display: none; }
+  .showcase-panel.active { display: grid; grid-template-columns: 1.15fr .85fr; gap: 26px; align-items: center; }
+
+  .win-frame {
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.1);
+    background: #17191f;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45);
+  }
+
+  .win-head {
+    padding: 16px 20px;
+    background: linear-gradient(135deg, #7a87ff, #5561d9);
+    color: #fff;
+  }
+
+  .win-head strong { display: block; font-size: .98rem; }
+  .win-head span { font-size: .78rem; opacity: .88; }
+
+  .win-body {
+    display: grid;
+    grid-template-columns: 138px 1fr;
+    min-height: 196px;
+  }
+
+  .win-nav {
+    background: #1c1e25;
+    padding: 12px 10px;
+    display: grid;
+    gap: 4px;
+    align-content: start;
+    border-right: 1px solid rgba(255,255,255,.06);
+    font-size: .76rem;
+    color: #969caa;
+  }
+
+  .win-nav span { padding: 7px 10px; border-radius: 7px; }
+  .win-nav span.sel { background: #2e334e; color: #95a0ff; font-weight: 650; }
+
+  .win-card {
+    margin: 14px;
+    padding: 14px;
+    border-radius: 12px;
+    background: #21242b;
+    border: 1px solid #343844;
+    display: grid;
+    gap: 10px;
+    font-size: .78rem;
+  }
+
+  .win-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: #e8eaf0;
+    gap: 10px;
+  }
+
+  .win-pill {
+    font-size: .7rem;
+    color: #6ee7b7;
+    background: rgba(110,231,183,.12);
+    border: 1px solid rgba(110,231,183,.3);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .overlay-mock {
+    max-width: 360px;
+    margin: 22px auto;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #21242b;
+    border: 1px solid #343844;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  }
+
+  .overlay-art {
+    width: 48px;
+    height: 48px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #7a87ff, #4f5bd5);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 1.25rem;
+    flex: none;
+  }
+
+  .overlay-meta { flex: 1; min-width: 0; }
+  .overlay-meta strong { display: block; font-size: .88rem; color: #f4f5fb; }
+  .overlay-meta span { display: block; font-size: .76rem; color: #969caa; margin-bottom: 6px; }
+  .overlay-bar { height: 3px; border-radius: 99px; background: #343844; overflow: hidden; }
+  .overlay-bar i { display: block; width: 62%; height: 100%; background: #7a87ff; }
+
+  .stats-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .kpi {
+    background: #21242b;
+    border: 1px solid #343844;
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .kpi small { display: block; font-size: .68rem; color: #969caa; }
+  .kpi strong { font-size: 1.15rem; color: #f4f5fb; }
 
   /* ---------- Features ---------- */
 
@@ -464,55 +741,35 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 22px 20px;
-    transition: border-color .2s ease, transform .2s ease, background .2s ease;
+    transition: border-color .2s ease, transform .2s ease, background .2s ease, box-shadow .2s ease;
   }
 
   .card:hover {
-    border-color: rgba(124, 108, 255, .48);
+    border-color: rgba(124, 134, 255, .5);
     transform: translateY(-3px);
-    background: linear-gradient(180deg, rgba(124, 108, 255, .12), rgba(255, 255, 255, .02));
-    box-shadow: 0 18px 40px rgba(0,0,0,.35);
+    background: linear-gradient(180deg, rgba(88, 101, 242, .14), rgba(255, 255, 255, .02));
+    box-shadow: 0 20px 44px rgba(0, 0, 0, .38);
   }
 
   .icon {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 11px;
     display: grid;
     place-items: center;
-    background: rgba(124, 108, 255, .14);
-    border: 1px solid rgba(124, 108, 255, .25);
+    background: rgba(88, 101, 242, .16);
+    border: 1px solid rgba(124, 134, 255, .28);
     color: var(--brand-soft);
-    margin-bottom: 16px;
+    margin-bottom: 15px;
   }
 
-  .card h3 {
-    font-size: .98rem;
-    margin: 0 0 6px;
-    font-weight: 640;
-    letter-spacing: -.01em;
-  }
-
-  .card p {
-    margin: 0;
-    font-size: .86rem;
-    color: var(--muted);
-    line-height: 1.55;
-  }
+  .card h3 { font-size: .98rem; margin: 0 0 6px; font-weight: 650; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: .86rem; color: var(--muted); line-height: 1.56; }
 
   /* ---------- Steps ---------- */
 
-  .steps {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-  }
-
-  .step {
-    position: relative;
-    padding: 26px 22px 24px;
-  }
-
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .step { position: relative; padding: 26px 22px 24px; }
   .step .num {
     font-size: .78rem;
     font-weight: 700;
@@ -523,16 +780,13 @@
     align-items: center;
     gap: 10px;
   }
-
   .step .num::after {
     content: "";
     height: 1px;
     flex: 1;
-    background: linear-gradient(90deg, rgba(124, 108, 255, .4), transparent);
+    background: linear-gradient(90deg, rgba(124, 134, 255, .45), transparent);
   }
-
-  .step h3 { font-size: 1.02rem; margin: 0 0 7px; font-weight: 640; }
-
+  .step h3 { font-size: 1.02rem; margin: 0 0 7px; font-weight: 650; }
   .step p { margin: 0; color: var(--muted); font-size: .88rem; }
 
   code {
@@ -550,25 +804,18 @@
     gap: 12px;
     align-items: flex-start;
     background: rgba(110, 231, 183, .06);
-    border: 1px solid rgba(110, 231, 183, .2);
+    border: 1px solid rgba(110, 231, 183, .22);
     border-radius: 14px;
     padding: 16px 18px;
     font-size: .88rem;
     color: #cfe9dd;
   }
-
   .note strong { color: #eafff6; }
-
   .note svg { flex: none; margin-top: 2px; color: var(--mint); }
 
   /* ---------- FAQ ---------- */
 
-  .faq {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    align-items: start;
-  }
+  .faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 
   details {
     background: var(--panel);
@@ -577,8 +824,7 @@
     padding: 0 18px;
     transition: border-color .2s ease;
   }
-
-  details[open] { border-color: rgba(124, 108, 255, .34); }
+  details[open] { border-color: rgba(124, 134, 255, .38); }
 
   summary {
     cursor: pointer;
@@ -591,9 +837,7 @@
     align-items: center;
     gap: 14px;
   }
-
   summary::-webkit-details-marker { display: none; }
-
   summary::after {
     content: "+";
     color: var(--brand-soft);
@@ -602,14 +846,8 @@
     line-height: 1;
     transition: transform .2s ease;
   }
-
   details[open] summary::after { transform: rotate(45deg); }
-
-  details p {
-    margin: 0 0 16px;
-    color: var(--muted);
-    font-size: .87rem;
-  }
+  details p { margin: 0 0 16px; color: var(--muted); font-size: .87rem; }
 
   /* ---------- Download ---------- */
 
@@ -618,109 +856,98 @@
     display: flex;
     align-items: center;
     gap: 26px;
-    padding: 30px;
-    border-radius: 22px;
-    border: 1px solid rgba(124, 108, 255, .32);
+    padding: 32px;
+    border-radius: 24px;
+    border: 1px solid rgba(124, 134, 255, .36);
     background:
-      radial-gradient(500px 240px at 8% 0%, rgba(124, 108, 255, .24), transparent 70%),
-      linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015));
-    box-shadow: 0 30px 70px rgba(0, 0, 0, .45);
-    overflow: hidden;
+      radial-gradient(520px 240px at 8% 0%, rgba(88, 101, 242, .26), transparent 70%),
+      linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .015));
+    box-shadow: 0 32px 76px rgba(0, 0, 0, .48);
   }
 
   .download-card img.big {
-    width: 76px;
-    height: 76px;
+    width: 78px;
+    height: 78px;
     border-radius: 20px;
     flex: none;
-    box-shadow: 0 12px 30px rgba(124, 108, 255, .45);
+    box-shadow: 0 14px 32px rgba(88, 101, 242, .45);
   }
 
   .download-copy { flex: 1; min-width: 0; }
+  .download-copy h2 { font-size: 1.55rem; margin: 0 0 6px; }
+  .download-copy p { margin: 0; color: var(--muted); font-size: .91rem; }
 
-  .download-copy h2 { font-size: 1.5rem; margin: 0 0 6px; }
-
-  .download-copy p { margin: 0; color: var(--muted); font-size: .9rem; }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    margin-top: 14px;
-  }
-
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
   .chip {
     font-size: .74rem;
-    color: #cfcaf0;
-    background: rgba(255, 255, 255, .05);
+    color: #d3d6f5;
+    background: rgba(255, 255, 255, .055);
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 3px 10px;
-    font-weight: 550;
+    font-weight: 560;
   }
 
-  .download-action { flex: none; display: flex; flex-direction: column; gap: 9px; align-items: stretch; }
+  .download-action {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    align-items: stretch;
+    min-width: 210px;
+  }
 
   .download-action .alt {
     text-align: center;
-    font-size: .78rem;
+    font-size: .79rem;
     color: var(--muted);
     text-decoration: none;
   }
-
   .download-action .alt:hover { color: var(--text); }
 
   /* ---------- Footer ---------- */
 
   footer {
     border-top: 1px solid var(--line);
-    margin-top: 40px;
-    padding: 30px 0 40px;
-    color: #7f7f97;
+    margin-top: 38px;
+    padding: 30px 0 42px;
+    color: var(--soft);
     font-size: .84rem;
   }
 
-  .foot {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    flex-wrap: wrap;
-  }
-
+  .foot { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
   .foot .spacer { flex: 1; }
-
-  .foot a { color: #a9a9c2; text-decoration: none; }
+  .foot a { color: var(--muted); text-decoration: none; }
   .foot a:hover { color: var(--text); }
 
   @media (max-width: 960px) {
-    .hero { grid-template-columns: 1fr; gap: 46px; padding: 64px 0 56px; }
-    .mock-wrap { justify-content: flex-start; }
-    .dc { max-width: 420px; }
+    .hero { grid-template-columns: 1fr; gap: 42px; padding: 60px 0 52px; }
+    .showcase-panel.active { grid-template-columns: 1fr; }
     .grid { grid-template-columns: repeat(2, 1fr); }
     .steps { grid-template-columns: 1fr; }
     nav.links { display: none; }
+    .menu-toggle { display: inline-flex; margin-left: auto; }
   }
 
   @media (max-width: 640px) {
-    .grid { grid-template-columns: 1fr; }
-    .faq { grid-template-columns: 1fr; }
-    .download-card { flex-direction: column; align-items: flex-start; }
+    .grid, .faq, .stats-kpis { grid-template-columns: 1fr; }
+    .win-body { grid-template-columns: 1fr; }
+    .win-nav { grid-template-columns: repeat(3, 1fr); border-right: 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+    .download-card { flex-direction: column; align-items: flex-start; padding: 24px; }
     .download-action { width: 100%; }
-    .download-action .btn { width: 100%; }
-    section { padding: 54px 0; }
-    .nav-inner { height: 60px; }
+    section { padding: 52px 0; }
   }
 
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    * { transition: none !important; }
+    * { transition: none !important; animation: none !important; }
   }
 </style>
 </head>
 <body id="top">
 <a class="skip" href="#main">Skip to content</a>
 <div class="glow" aria-hidden="true"></div>
-<div class="grain" aria-hidden="true"></div>
+<div class="grid-bg" aria-hidden="true"></div>
 
 <header class="nav">
   <div class="wrap nav-inner">
@@ -729,57 +956,82 @@
       Universal Presence
     </a>
     <nav class="links" aria-label="Sections">
-      <a href="#caracteristicas">Features</a>
-      <a href="#como-funciona">How it works</a>
-      <a href="#faq">FAQ</a>
-      <a href="#descargar">Download</a>
-      <a href="developers.html">Build your own</a>
+      <a href="#caracteristicas" data-i18n="navFeatures">Features</a>
+      <a href="#interfaz" data-i18n="navShowcase">App UI</a>
+      <a href="#como-funciona" data-i18n="navHow">How it works</a>
+      <a href="#faq" data-i18n="navFaq">FAQ</a>
+      <a href="#descargar" data-i18n="navDownload">Download</a>
+      <a href="developers.html" data-i18n="navDev">Developers</a>
     </nav>
-    <a class="btn btn-ghost" href="https://github.com/itsmilespr/UniversalPresence" style="margin-left:auto;padding:9px 15px;font-size:.86rem">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-      GitHub
-    </a>
+    <div class="nav-tools">
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="active">EN</button>
+        <button type="button" data-lang="es">ES</button>
+      </div>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/itsmilespr/UniversalPresence">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        GitHub
+      </a>
+      <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Menu">☰</button>
+    </div>
+  </div>
+  <div id="mobileNav" class="mobile-nav">
+    <a href="#caracteristicas" data-i18n="navFeatures">Features</a>
+    <a href="#interfaz" data-i18n="navShowcase">App UI</a>
+    <a href="#como-funciona" data-i18n="navHow">How it works</a>
+    <a href="#faq" data-i18n="navFaq">FAQ</a>
+    <a href="#descargar" data-i18n="navDownload">Download</a>
+    <a href="developers.html" data-i18n="navDev">Developers</a>
   </div>
 </header>
 
 <main id="main">
 
   <div class="wrap">
-    <section class="hero" style="padding-bottom:84px">
+    <section class="hero">
       <div>
-        <p class="eyebrow"><span class="pulse"></span> <span data-version>v1.6.0</span> · Windows 10 and 11</p>
-        <h1>Your music on Discord.<br><span class="grad">Any player.</span></h1>
-        <p class="lede">
-          Universal Presence reads what Windows is playing —Spotify, foobar2000, VLC,
-          Apple Music, MusicBee, Gatefold…— and publishes it to your profile with real cover art,
-          a progress bar and the player icon.
+        <p class="eyebrow"><span class="pulse"></span> <span data-version>v1.13.2</span> · Windows 10 &amp; 11 · x64 &amp; ARM64</p>
+        <h1 data-i18n-html="heroTitle">Your music on Discord.<br><span class="grad">Any player.</span></h1>
+        <p class="lede" data-i18n="heroLede">
+          Universal Presence reads what Windows is playing — Spotify, foobar2000, VLC, Apple Music, MusicBee, TIDAL or browsers — and publishes it to your Discord profile with real cover art, a drift-free progress bar and the player icon.
         </p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/itsmilespr/UniversalPresence/releases/latest">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            Download for Windows
+          <a class="btn btn-primary" href="https://github.com/itsmilespr/UniversalPresence/releases/latest/download/UniversalPresence-Setup.exe">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span data-i18n="btnInstaller">Download Installer</span>
           </a>
-          <a class="btn btn-ghost" href="#como-funciona">How it works</a>
+          <a class="btn btn-ghost" href="https://github.com/itsmilespr/UniversalPresence/releases/latest/download/UniversalPresence.exe" data-i18n="btnPortable">Portable .exe</a>
+          <a class="btn btn-ghost" href="#como-funciona" data-i18n="btnHow">How it works</a>
         </div>
-        <p class="fine">Self-contained .exe · ~163 MB · no installer · no account or setup</p>
+        <p class="fine" data-i18n="heroFine">Installer or single portable .exe · ~80 MB · no account · MIT open source</p>
       </div>
 
       <div class="mock-wrap">
-        <div class="dc" role="img" aria-label="Example of the Discord activity: song Neon Skyline by Aurora Waves, with cover art, progress bar and repeat counter">
-          <div class="dc-head"><span class="live"></span> Listening on Discord</div>
+        <div class="demo-tabs" role="tablist" aria-label="Player examples">
+          <button type="button" class="demo-tab active" data-demo="0">foobar2000</button>
+          <button type="button" class="demo-tab" data-demo="1">Spotify</button>
+          <button type="button" class="demo-tab" data-demo="2">Browser</button>
+        </div>
+
+        <div class="dc" role="img" aria-label="Discord Rich Presence interactive preview">
+          <div class="dc-head"><span class="live"></span> <span data-i18n="dcListening">Listening on Discord</span></div>
           <div class="dc-body">
             <div class="dc-cover">
-              <span aria-hidden="true">♪</span>
-              <div class="dc-badge"><img src="assets/icon.png" alt="" width="20" height="20"></div>
+              <div class="dc-cover-art" id="dcCoverArt"><span aria-hidden="true">♪</span></div>
+              <div class="dc-badge" id="dcBadge">fb</div>
             </div>
             <div class="dc-info">
-              <div class="dc-title">Neon Skyline</div>
-              <div class="dc-artist">Aurora Waves <span class="pill">×2</span></div>
-              <div class="dc-album">From Night Drive</div>
-              <div class="dc-bar"></div>
-              <div class="dc-times"><span>1:38</span><span>3:32</span></div>
-              <div class="dc-player"><img src="assets/icon.png" alt="" width="13" height="13">foobar2000</div>
+              <div class="dc-title" id="dcTitle">Neon Skyline</div>
+              <div class="dc-artist"><span id="dcArtist">Aurora Waves</span> <span class="pill" id="dcCount">×2</span></div>
+              <div class="dc-album" id="dcAlbum">In Night Drive</div>
+              <div class="dc-bar"><div class="dc-bar-fill" id="dcFill"></div></div>
+              <div class="dc-times"><span id="dcPos">1:38</span><span id="dcDur">3:32</span></div>
+              <div class="dc-player" id="dcPlayer">foobar2000</div>
             </div>
+          </div>
+          <div class="dc-buttons">
+            <div class="dc-btn" data-i18n="dcBtn1">Download</div>
+            <div class="dc-btn" data-i18n="dcBtn2">How it works</div>
           </div>
         </div>
       </div>
@@ -789,59 +1041,134 @@
   <div class="wrap">
     <section id="caracteristicas">
       <div class="section-head">
-        <p class="kicker">Features</p>
-        <h2>Everything it does, asking nothing of you</h2>
-        <p>No accounts, no tokens to paste and no list of supported players: if Windows exposes it, it shows.</p>
+        <p class="kicker" data-i18n="featKicker">Features</p>
+        <h2 data-i18n="featTitle">Everything it does, asking nothing of you</h2>
+        <p data-i18n="featSub">No accounts, no tokens to paste and no player whitelist: if Windows exposes the session, it appears on Discord.</p>
       </div>
 
       <div class="grid">
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
-          <h3>No whitelists</h3>
-          <p>Any app Windows exposes via SMTC works. You do not have to wait for your player to be added.</p>
+          <h3 data-i18n="f1Title">No whitelists</h3>
+          <p data-i18n="f1Desc">Any app Windows exposes via SMTC works automatically. You never have to wait for your player to be added.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-5-5L5 21"/></svg></div>
-          <h3>Real cover art</h3>
-          <p>Takes the cover from the player itself; if it does not provide one, it looks it up on iTunes and Deezer in parallel.</p>
+          <h3 data-i18n="f2Title">Multi-source cover art</h3>
+          <p data-i18n="f2Desc">Uploads the real SMTC cover (Litterbox, Imgur or your own free Cloudflare KV host) or searches iTunes, Deezer, MusicBrainz and Last.fm.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-          <h3>Drift-free bar</h3>
-          <p>Absolute timestamps and re-anchoring on pause. The bar tracks the audio, even when skipping tracks.</p>
+          <h3 data-i18n="f3Title">Drift-free progress bar</h3>
+          <p data-i18n="f3Desc">Detects seeks instantly, re-anchors on pause and verifies Discord's ack per nonce so failed payloads never freeze your status.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
-          <h3>Instant updates</h3>
-          <p>Reacts to Windows events and publishes on a separate thread: Discord's rate limit blocks nothing.</p>
+          <h3 data-i18n="f4Title">Instant &amp; non-blocking</h3>
+          <p data-i18n="f4Desc">Reacts to Windows events on a dedicated publisher loop and connects instantly without hanging when Discord is closed.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
-          <h3>×N counter</h3>
-          <p>Detects when you repeat the same track and shows it in the status: ×2, ×3, ×4…</p>
+          <h3 data-i18n="f5Title">Repeat counter (×N)</h3>
+          <p data-i18n="f5Desc">Knows the difference between rewinding the seek bar and replaying a song from start to finish: ×2, ×3, ×4…</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h6v6H9z"/></svg></div>
-          <h3>Player icon</h3>
-          <p>Extracted at 256 px from the player's own .exe and cached: sharp and not repeated on every track.</p>
+          <h3 data-i18n="f6Title">Sharp player &amp; site icons</h3>
+          <p data-i18n="f6Desc">Extracts high-res icons from the player's .exe or shows the website favicon when listening in Chromium or Gecko browsers.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-          <h3>Private by design</h3>
-          <p>Everything happens on your PC. No account, no telemetry and no own servers: only Discord's local IPC.</p>
+          <h3 data-i18n="f7Title">Private by design</h3>
+          <p data-i18n="f7Desc">Zero telemetry, zero accounts. Tokens live encrypted with Windows DPAPI and everything runs locally over Discord IPC.</p>
         </article>
 
         <article class="card">
           <div class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 3.5-4h11L21 8"/><path d="M3 8h18"/><path d="M9 12h6"/></svg></div>
-          <h3>A single .exe</h3>
-          <p>Self-contained: no need to install .NET. Starts with Windows if you want, from the settings.</p>
+          <h3 data-i18n="f8Title">Installer or portable</h3>
+          <p data-i18n="f8Desc">Per-user installer or single self-contained .exe for x64 &amp; ARM64, with 18 presence languages and automatic rollback.</p>
         </article>
+      </div>
+    </section>
+  </div>
+
+  <div class="wrap">
+    <section id="interfaz">
+      <div class="section-head">
+        <p class="kicker" data-i18n="uiKicker">Inside the app</p>
+        <h2 data-i18n="uiTitle">Clean Windows UI in dark &amp; light mode</h2>
+        <p data-i18n="uiSub">Designed to stay out of the way in your system tray, with unified Blurple styling whenever you open Settings, the floating overlay or your stats.</p>
+      </div>
+
+      <div class="showcase">
+        <div class="showcase-bar" role="tablist">
+          <button type="button" class="showcase-tab active" data-show="0" data-i18n="uiTab0">Settings</button>
+          <button type="button" class="showcase-tab" data-show="1" data-i18n="uiTab1">Floating Overlay</button>
+          <button type="button" class="showcase-tab" data-show="2" data-i18n="uiTab2">Listening Stats</button>
+        </div>
+
+        <div class="showcase-panel active" data-panel="0">
+          <div class="win-frame" aria-hidden="true">
+            <div class="win-head"><strong>Universal Presence</strong><span>Settings · v1.13.2</span></div>
+            <div class="win-body">
+              <div class="win-nav">
+                <span>Players</span>
+                <span>Behavior</span>
+                <span class="sel">Covers</span>
+                <span>Templates</span>
+                <span>Last.fm</span>
+              </div>
+              <div class="win-card">
+                <div class="win-row"><span>Upload mode</span><span class="win-pill">SelfHosted / Catbox</span></div>
+                <div class="win-row"><span>Browser small icon</span><span class="chip">Website icon</span></div>
+                <div class="win-row"><span>Server probe</span><span class="win-pill">OK · 204</span></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <h3 data-i18n="ui0Title">Side navigation, profiles &amp; custom templates</h3>
+            <p class="lede" style="font-size:.95rem;margin-bottom:0" data-i18n="ui0Desc">Switch profiles, configure per-player templates, test your cover host with one click, ignore browsers or enable Dark Mode — changes apply live without restarting.</p>
+          </div>
+        </div>
+
+        <div class="showcase-panel" data-panel="1">
+          <div class="win-frame" style="padding:18px" aria-hidden="true">
+            <div class="overlay-mock">
+              <div class="overlay-art">♪</div>
+              <div class="overlay-meta">
+                <strong>Midnight City</strong>
+                <span>M83 · Spotify</span>
+                <div class="overlay-bar"><i></i></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <h3 data-i18n="ui1Title">Draggable floating “Now Playing” card</h3>
+            <p class="lede" style="font-size:.95rem;margin-bottom:0" data-i18n="ui1Desc">A compact, rounded corner widget showing live cover art, track, artist, player and progress bar in your current theme. Drag it anywhere on screen.</p>
+          </div>
+        </div>
+
+        <div class="showcase-panel" data-panel="2">
+          <div class="win-frame" aria-hidden="true">
+            <div class="win-head"><strong>Listening Statistics</strong><span>Local history · zero cloud</span></div>
+            <div class="stats-kpis">
+              <div class="kpi"><small>Plays</small><strong>1,428</strong></div>
+              <div class="kpi"><small>Hours</small><strong>86.4</strong></div>
+              <div class="kpi"><small>Artists</small><strong>214</strong></div>
+              <div class="kpi"><small>Tracks</small><strong>690</strong></div>
+            </div>
+          </div>
+          <div>
+            <h3 data-i18n="ui2Title">100% local listening stats &amp; live log viewer</h3>
+            <p class="lede" style="font-size:.95rem;margin-bottom:0" data-i18n="ui2Desc">Track your most played artists, tracks and daily trends stored locally in JSONL, export to CSV/JSON or inspect live logs with redacted diagnostic bundles.</p>
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -849,32 +1176,32 @@
   <div class="wrap">
     <section id="como-funciona">
       <div class="section-head">
-        <p class="kicker">How it works</p>
-        <h2>Three steps and you are done</h2>
-        <p>No need to create a Discord application or paste tokens: the id is included.</p>
+        <p class="kicker" data-i18n="howKicker">How it works</p>
+        <h2 data-i18n="howTitle">Three steps and you are done</h2>
+        <p data-i18n="howSub">No need to create a Discord application or paste tokens: everything works out of the box.</p>
       </div>
 
       <div class="steps">
         <article class="card step">
           <div class="num">01</div>
-          <h3>Download and open it</h3>
-          <p>A single <code>UniversalPresence.exe</code>. It stays in the system tray, no annoying windows.</p>
+          <h3 data-i18n="s1Title">Install or run portable</h3>
+          <p data-i18n-html="s1Desc">Run <code>UniversalPresence-Setup.exe</code> (no admin needed) or drop <code>UniversalPresence.exe</code> anywhere with an optional <code>config.json</code> for portable mode.</p>
         </article>
         <article class="card step">
           <div class="num">02</div>
-          <h3>Play music</h3>
-          <p>In any Windows player. The cover, the artist and the bar appear on their own.</p>
+          <h3 data-i18n="s2Title">Play your music</h3>
+          <p data-i18n="s2Desc">Open any player on Windows. Cover art, artist, album, repeat counter and synced progress bar resolve automatically.</p>
         </article>
         <article class="card step">
           <div class="num">03</div>
-          <h3>Check your Discord</h3>
-          <p>With Discord open, your status shows the track instantly. If you close it, it reconnects on its own.</p>
+          <h3 data-i18n="s3Title">Check your Discord</h3>
+          <p data-i18n="s3Desc">Your status updates in real time over Discord's local IPC pipe. If you close and reopen Discord, it reconnects on its own.</p>
         </article>
       </div>
 
       <div class="note">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-        <span><strong>Built to need no setup.</strong> On launch it detects the player, resolves the icon and connects to Discord. Settings are optional: they live in the tray menu.</span>
+        <span data-i18n-html="howNote"><strong>Built to need no setup.</strong> On first run a quick wizard lets you pick your language, autostart and overlay. Everything else lives in the tray menu.</span>
       </div>
     </section>
   </div>
@@ -883,41 +1210,33 @@
     <section id="faq">
       <div class="section-head">
         <p class="kicker">FAQ</p>
-        <h2>Common questions</h2>
+        <h2 data-i18n="faqTitle">Common questions</h2>
       </div>
 
       <div class="faq">
         <details>
-          <summary>Do I need an account or to configure Discord?</summary>
-          <p>No. The app ships its own Discord application id and connects over the local channel (IPC) when Discord is open. No login, no token and no need to create an application in the developer portal.</p>
+          <summary data-i18n="q1">Do I need an account or to configure Discord?</summary>
+          <p data-i18n="a1">No. The app ships its own Discord application id and connects over the local IPC channel when Discord is open. No login or developer portal setup required.</p>
         </details>
         <details>
-          <summary>Which players work?</summary>
-          <p>All those that expose their session on Windows: Spotify, foobar2000 (with Gatefold), VLC, Apple Music, MusicBee, Windows Media Player, TIDAL… Browsers are excluded by default so a YouTube tab does not show up as music, and you can remove that exclusion.</p>
+          <summary data-i18n="q2">Which players work?</summary>
+          <p data-i18n="a2">Every player that exposes its session on Windows: Spotify, foobar2000 (with Gatefold), VLC, Apple Music, MusicBee, TIDAL, Windows Media Player… Browsers are ignored by default so YouTube tabs don't leak, and you can toggle them on anytime.</p>
         </details>
         <details>
-          <summary>Why does Windows SmartScreen warn on open?</summary>
-          <p>Because the executable is not signed with a paid certificate. Normal for small projects: click “More info” → “Run anyway”. The code is open and you can build it yourself.</p>
+          <summary data-i18n="q3">How do cover uploads stay free forever?</summary>
+          <p data-i18n="a3">By default it uses Litterbox (free, no account) plus iTunes/Deezer/MusicBrainz lookup. If you want permanent covers under your control, deploy the included Cloudflare Workers KV script (free tier, no credit card required).</p>
         </details>
         <details>
-          <summary>Where is my configuration stored?</summary>
-          <p>Always on your machine: <code>%APPDATA%\UniversalPresence\config.json</code>. Logs and cached covers live in <code>%LOCALAPPDATA%\UniversalPresence</code>. Nothing is sent to any project server.</p>
+          <summary data-i18n="q4">Why does Windows SmartScreen warn on open?</summary>
+          <p data-i18n="a4">Because open-source releases aren't signed with a paid certificate yet. Click “More info” → “Run anyway”, or build directly from source in a single command.</p>
         </details>
         <details>
-          <summary>How do I uninstall it?</summary>
-          <p>Exit from the tray menu, delete the <code>.exe</code> and, if you want, the two folders above. Starting with Windows can be disabled beforehand from Settings.</p>
+          <summary data-i18n="q5">Where is my configuration stored?</summary>
+          <p data-i18n-html="a5">In <code>%APPDATA%\UniversalPresence\config.json</code> (and encrypted secrets in <code>secrets.dpapi.json</code>), or in a local <code>data\</code> folder if you run in portable mode.</p>
         </details>
         <details>
-          <summary>Does it work on macOS or Linux?</summary>
-          <p>No: it uses Windows media APIs (SMTC) and Discord's IPC channel for Windows. Built and tested for 64-bit Windows 10 and 11.</p>
-        </details>
-        <details>
-          <summary>Can I build or modify it?</summary>
-          <p>Yes. The project is .NET 8 (WinForms) with no NuGet dependencies and is published under the MIT license. Build instructions and technical docs are in the repository.</p>
-        </details>
-        <details>
-          <summary>Does it publish what I see in the browser?</summary>
-          <p>Only if you allow it: Brave, Chrome, Edge, Firefox, Opera and Vivaldi are ignored by default, so a YouTube tab is not published.</p>
+          <summary data-i18n="q6">Does it work on ARM64 Windows?</summary>
+          <p data-i18n="a6">Yes! Every GitHub release includes a native ARM64 build (<code>UniversalPresence-arm64.exe</code>) alongside x64 and the installer, and the auto-updater picks the right architecture automatically.</p>
         </details>
       </div>
     </section>
@@ -926,25 +1245,26 @@
   <div class="wrap">
     <section id="descargar" style="padding-top:20px">
       <div class="download-card">
-        <img class="big" src="assets/icon.png" alt="" width="76" height="76">
+        <img class="big" src="assets/icon.png" alt="" width="78" height="78">
         <div class="download-copy">
-          <h2 data-version-title>Universal Presence 1.6.0</h2>
-          <p>Download the executable, open it and play. Nothing else.</p>
+          <h2 data-version-title>Universal Presence 1.13.2</h2>
+          <p data-i18n="dlDesc">Choose the installer for effortless updates or the portable single .exe. Open and play.</p>
           <div class="chips">
             <span class="chip">Windows 10 / 11</span>
-            <span class="chip">x64</span>
-            <span class="chip">~163 MB</span>
-            <span class="chip">No installer</span>
-            <span class="chip">No admin rights</span>
+            <span class="chip">x64 &amp; ARM64</span>
+            <span class="chip">~80 MB</span>
+            <span class="chip" data-i18n="chipInstall">Installer &amp; Portable</span>
+            <span class="chip" data-i18n="chipAdmin">No admin rights</span>
             <span class="chip">MIT</span>
           </div>
         </div>
         <div class="download-action">
-          <a class="btn btn-primary" href="https://github.com/itsmilespr/UniversalPresence/releases/latest">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            Download .exe
+          <a class="btn btn-primary" href="https://github.com/itsmilespr/UniversalPresence/releases/latest/download/UniversalPresence-Setup.exe">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span data-i18n="btnInstaller">Download Installer</span>
           </a>
-          <a class="alt" href="https://github.com/itsmilespr/UniversalPresence/releases">All versions →</a>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/itsmilespr/UniversalPresence/releases/latest/download/UniversalPresence.exe" data-i18n="btnPortable">Portable .exe (x64)</a>
+          <a class="alt" href="https://github.com/itsmilespr/UniversalPresence/releases" data-i18n="dlAll">All versions &amp; ARM64 →</a>
         </div>
       </div>
     </section>
@@ -957,15 +1277,16 @@
     <img src="assets/icon.png" alt="" width="22" height="22" style="border-radius:7px">
     <span>Universal Presence · MIT License</span>
     <span class="spacer"></span>
-    <a href="https://github.com/itsmilespr/UniversalPresence">Repository</a>
-    <a href="https://github.com/itsmilespr/UniversalPresence/releases">Releases</a>
-    <a href="https://github.com/itsmilespr/UniversalPresence/issues">Support</a>
-    <a href="developers.html">Build your own</a>
+    <a href="https://github.com/itsmilespr/UniversalPresence" data-i18n="footRepo">Repository</a>
+    <a href="https://github.com/itsmilespr/UniversalPresence/releases" data-i18n="footReleases">Releases</a>
+    <a href="https://github.com/itsmilespr/UniversalPresence/issues" data-i18n="footSupport">Support</a>
+    <a href="developers.html" data-i18n="navDev">Developers</a>
   </div>
 </footer>
 
 <script>
   (function () {
+    // 1. Live release version from GitHub API
     fetch('https://api.github.com/repos/itsmilespr/UniversalPresence/releases/latest')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -976,6 +1297,231 @@
         document.querySelectorAll('[data-version-title]').forEach(function (el) { el.textContent = 'Universal Presence ' + version; });
       })
       .catch(function () {});
+
+    // 2. Mobile menu toggle
+    var menuBtn = document.querySelector('.menu-toggle');
+    var mobileNav = document.getElementById('mobileNav');
+    if (menuBtn && mobileNav) {
+      menuBtn.addEventListener('click', function () {
+        var open = mobileNav.classList.toggle('open');
+        menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      mobileNav.querySelectorAll('a').forEach(function (a) {
+        a.addEventListener('click', function () {
+          mobileNav.classList.remove('open');
+          menuBtn.setAttribute('aria-expanded', 'false');
+        });
+      });
+    }
+
+    // 3. Interactive Discord preview switcher + ticking clock
+    var demos = [
+      {
+        title: 'Neon Skyline',
+        artist: 'Aurora Waves',
+        count: '×2',
+        album: 'In Night Drive',
+        player: 'foobar2000',
+        badge: 'fb',
+        pos: 98,
+        dur: 212,
+        bg: 'radial-gradient(120% 120% at 15% 0%, #9b8cff 0%, #5865f2 45%, #24214d 100%)'
+      },
+      {
+        title: 'Midnight City',
+        artist: 'M83',
+        count: '',
+        album: "Hurry Up, We're Dreaming",
+        player: 'Spotify',
+        badge: '♫',
+        pos: 124,
+        dur: 243,
+        bg: 'radial-gradient(120% 120% at 15% 0%, #6ee7b7 0%, #1db954 45%, #123b24 100%)'
+      },
+      {
+        title: 'After Dark',
+        artist: 'Mr.Kitty',
+        count: '×3',
+        album: 'Time',
+        player: 'Zen Browser',
+        badge: '🌐',
+        pos: 67,
+        dur: 257,
+        bg: 'radial-gradient(120% 120% at 15% 0%, #f472b6 0%, #7c3aed 48%, #21143d 100%)'
+      }
+    ];
+
+    var currentDemo = 0;
+    var currentPos = demos[0].pos;
+
+    function fmt(sec) {
+      var m = Math.floor(sec / 60);
+      var s = sec % 60;
+      return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function renderDemo(idx) {
+      var d = demos[idx];
+      document.getElementById('dcTitle').textContent = d.title;
+      document.getElementById('dcArtist').textContent = d.artist;
+      var countEl = document.getElementById('dcCount');
+      countEl.textContent = d.count;
+      countEl.style.display = d.count ? 'inline-block' : 'none';
+      document.getElementById('dcAlbum').textContent = d.album;
+      document.getElementById('dcPlayer').textContent = d.player;
+      document.getElementById('dcBadge').textContent = d.badge;
+      document.getElementById('dcCoverArt').style.background = d.bg;
+      document.getElementById('dcDur').textContent = fmt(d.dur);
+      document.getElementById('dcPos').textContent = fmt(currentPos);
+      document.getElementById('dcFill').style.width = ((currentPos / d.dur) * 100).toFixed(1) + '%';
+    }
+
+    document.querySelectorAll('.demo-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.demo-tab').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        currentDemo = Number(btn.getAttribute('data-demo')) || 0;
+        currentPos = demos[currentDemo].pos;
+        renderDemo(currentDemo);
+      });
+    });
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setInterval(function () {
+        var d = demos[currentDemo];
+        currentPos = currentPos + 1 >= d.dur ? 0 : currentPos + 1;
+        document.getElementById('dcPos').textContent = fmt(currentPos);
+        document.getElementById('dcFill').style.width = ((currentPos / d.dur) * 100).toFixed(1) + '%';
+      }, 1000);
+    }
+
+    // 4. Showcase tabs
+    document.querySelectorAll('.showcase-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-show');
+        document.querySelectorAll('.showcase-tab').forEach(function (b) { b.classList.remove('active'); });
+        document.querySelectorAll('.showcase-panel').forEach(function (p) { p.classList.remove('active'); });
+        btn.classList.add('active');
+        var panel = document.querySelector('.showcase-panel[data-panel="' + id + '"]');
+        if (panel) panel.classList.add('active');
+      });
+    });
+
+    // 5. EN / ES switcher
+    var dict = {
+      es: {
+        navFeatures: 'Funciones',
+        navShowcase: 'Interfaz',
+        navHow: 'Cómo funciona',
+        navFaq: 'Preguntas',
+        navDownload: 'Descargar',
+        navDev: 'Desarrolladores',
+        heroTitle: 'Tu música en Discord.<br><span class="grad">Cualquier reproductor.</span>',
+        heroLede: 'Universal Presence lee lo que suena en Windows — Spotify, foobar2000, VLC, Apple Music, MusicBee, TIDAL o navegadores — y lo publica en tu perfil de Discord con carátula real, barra exacta e icono del reproductor.',
+        btnInstaller: 'Descargar instalador',
+        btnPortable: '.exe portable',
+        btnHow: 'Cómo funciona',
+        heroFine: 'Instalador o .exe único · ~80 MB · sin cuenta · código abierto MIT',
+        dcListening: 'Escuchando en Discord',
+        dcBtn1: 'Descargar',
+        dcBtn2: 'Cómo funciona',
+        featKicker: 'Funciones',
+        featTitle: 'Todo lo que hace sin pedirte nada',
+        featSub: 'Sin cuentas, sin tokens que copiar ni lista blanca de reproductores: si Windows lo detecta, sale en Discord.',
+        f1Title: 'Sin lista blanca',
+        f1Desc: 'Cualquier app que Windows exponga por SMTC funciona sola. No tienes que esperar a que añadan tu reproductor.',
+        f2Title: 'Portadas multifuente',
+        f2Desc: 'Sube la carátula real (Litterbox, Imgur o tu host gratuito en Cloudflare KV) o busca en iTunes, Deezer, MusicBrainz y Last.fm.',
+        f3Title: 'Barra sin deriva',
+        f3Desc: 'Detecta saltos al instante, reancla al pausar y valida la respuesta de Discord por nonce para no congelar tu estado.',
+        f4Title: 'Rápida y sin bloqueos',
+        f4Desc: 'Reacciona a eventos de Windows en un hilo aparte y conecta al instante sin trabarse cuando Discord está cerrado.',
+        f5Title: 'Contador ×N',
+        f5Desc: 'Distingue si retrocediste la barra o repetiste la canción de principio a fin: ×2, ×3, ×4…',
+        f6Title: 'Iconos nítidos',
+        f6Desc: 'Extrae el icono en alta resolución del .exe o muestra el favicon de la web al escuchar desde navegadores Chromium o Gecko.',
+        f7Title: 'Privada por diseño',
+        f7Desc: 'Sin telemetría ni cuentas. Tus claves se cifran con Windows DPAPI y todo pasa por el IPC local de Discord.',
+        f8Title: 'Instalador o portable',
+        f8Desc: 'Instalador sin administrador o ejecutable único para x64 y ARM64, con 18 idiomas de presencia y rollback automático.',
+        uiKicker: 'Por dentro',
+        uiTitle: 'Interfaz limpia en modo claro y oscuro',
+        uiSub: 'Vive discreta en la bandeja del sistema, con estilo Blurple unificado en Ajustes, el overlay flotante, el visor de logs y tus estadísticas.',
+        uiTab0: 'Ajustes',
+        uiTab1: 'Overlay flotante',
+        uiTab2: 'Estadísticas',
+        ui0Title: 'Navegación lateral, perfiles y plantillas',
+        ui0Desc: 'Cambia de perfil, personaliza textos por reproductor, prueba tu host propio con un clic, ignora navegadores o activa el modo oscuro sin reiniciar.',
+        ui1Title: 'Tarjeta flotante «Now Playing» arrastrable',
+        ui1Desc: 'Una miniventana redondeada en la esquina con carátula, título, artista, reproductor y barra de progreso en tu tema actual.',
+        ui2Title: 'Estadísticas locales y visor de logs',
+        ui2Desc: 'Consulta tus artistas y temas más escuchados en JSONL local, exporta a CSV/JSON o revisa logs y diagnósticos redactados.',
+        howKicker: 'Cómo funciona',
+        howTitle: 'Tres pasos y listo',
+        howSub: 'No hace falta crear una app en Discord ni copiar tokens: todo viene preparado.',
+        s1Title: 'Instala o usa portable',
+        s1Desc: 'Ejecuta <code>UniversalPresence-Setup.exe</code> (sin permisos de admin) o pon <code>UniversalPresence.exe</code> junto a un <code>config.json</code>.',
+        s2Title: 'Pon tu música',
+        s2Desc: 'En cualquier reproductor de Windows. La portada, el artista, el álbum, las repeticiones y la barra aparecen solos.',
+        s3Title: 'Mira tu Discord',
+        s3Desc: 'Tu perfil se actualiza al instante por el pipe local de Discord. Si cierras y abres Discord, reconecta solo.',
+        howNote: '<strong>Pensada para no tocar nada.</strong> Al abrirse por primera vez un asistente rápido te deja elegir idioma, arranque y overlay.',
+        faqTitle: 'Preguntas frecuentes',
+        q1: '¿Necesito cuenta o configurar Discord?',
+        a1: 'No. La app trae su propio id de aplicación de Discord y se conecta por el canal local (IPC) cuando Discord está abierto.',
+        q2: '¿Qué reproductores funcionan?',
+        a2: 'Todos los que expongan su sesión en Windows: Spotify, foobar2000 (con Gatefold), VLC, Apple Music, MusicBee, TIDAL… Los navegadores vienen ignorados por defecto pero puedes activarlos.',
+        q3: '¿Cómo siguen siendo gratis las portadas?',
+        a3: 'Por defecto usa Litterbox (gratis, sin cuenta) y búsqueda en iTunes/Deezer/MusicBrainz. Si quieres portadas permanentes, puedes desplegar el worker incluido en Cloudflare KV (gratis y sin tarjeta).',
+        q4: '¿Por qué avisa Windows SmartScreen al abrir?',
+        a4: 'Porque las releases open-source aún no llevan firma de pago. Pulsa «Más información» → «Ejecutar de todas formas», o compílala tú mismo.',
+        q5: '¿Dónde se guarda mi configuración?',
+        a5: 'En <code>%APPDATA%\\UniversalPresence\\config.json</code> (y secretos cifrados en <code>secrets.dpapi.json</code>), o en <code>data\\</code> si usas modo portable.',
+        q6: '¿Funciona en Windows ARM64?',
+        a6: 'Sí. Cada release incluye binario nativo ARM64 (<code>UniversalPresence-arm64.exe</code>) además de x64 y el instalador.',
+        dlDesc: 'Elige el instalador para actualizaciones cómodas o el ejecutable portable. Abrir y escuchar.',
+        chipInstall: 'Instalador y Portable',
+        chipAdmin: 'Sin permisos de admin',
+        dlAll: 'Todas las versiones y ARM64 →',
+        footRepo: 'Repositorio',
+        footReleases: 'Releases',
+        footSupport: 'Soporte'
+      }
+    };
+
+    var defaults = {};
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      defaults[el.getAttribute('data-i18n')] = el.textContent;
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+      defaults[el.getAttribute('data-i18n-html')] = el.innerHTML;
+    });
+
+    function setLang(lang) {
+      document.documentElement.lang = lang;
+      document.querySelectorAll('.lang-switch button').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-lang') === lang);
+      });
+      var map = lang === 'es' ? dict.es : defaults;
+      document.querySelectorAll('[data-i18n]').forEach(function (el) {
+        var key = el.getAttribute('data-i18n');
+        if (map[key] !== undefined) el.textContent = map[key];
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+        var key = el.getAttribute('data-i18n-html');
+        if (map[key] !== undefined) el.innerHTML = map[key];
+      });
+    }
+
+    document.querySelectorAll('.lang-switch button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setLang(b.getAttribute('data-lang'));
+      });
+    });
+
+    if ((navigator.language || '').toLowerCase().startsWith('es')) {
+      setLang('es');
+    }
   })();
 </script>
 </body>

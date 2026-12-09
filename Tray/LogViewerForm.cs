@@ -16,13 +16,11 @@ namespace UniversalPresence.Tray;
 /// </summary>
 public sealed class LogViewerForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(0, 120, 212);
-    private static readonly Color PageBg = Color.FromArgb(243, 245, 249);
-
     private readonly AppOptions _options;
     private readonly UiStrings _ui;
     private readonly Log _log;
     private readonly string _path;
+    private ThemePalette.Palette _palette;
 
     private readonly ComboBox _levelBox = new()
     {
@@ -70,16 +68,19 @@ public sealed class LogViewerForm : Form
         _log = log;
         _ui = UiStrings.For(options.Language);
         _path = log.FilePath;
+        _palette = ThemePalette.For(options.DarkMode);
 
         Text = _ui["LogTitle"];
-        Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
-        ClientSize = new Size(900, 600);
-        MinimumSize = new Size(640, 400);
+        Font = new Font("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
+        ClientSize = new Size(920, 620);
+        MinimumSize = new Size(660, 420);
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         MinimizeBox = false;
+        DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = PageBg;
+        BackColor = _palette.PageBg;
+        Icon = TrayIcons.Get(TrayVisualState.Playing);
 
         _levelBox.Items.Add(new LevelItem(_ui["LogAll"], null));
         _levelBox.Items.Add(new LevelItem("DEBUG", LogLevel.Debug));
@@ -113,12 +114,13 @@ public sealed class LogViewerForm : Form
 
         var toolbar = new FlowLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Top,
             AutoSize = true,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
-            Padding = new Padding(14, 10, 14, 6),
-            BackColor = PageBg,
+            Padding = new Padding(18, 12, 18, 6),
+            BackColor = _palette.PageBg,
         };
         toolbar.Controls.Add(new Label
         {
@@ -139,50 +141,64 @@ public sealed class LogViewerForm : Form
 
         var actions = new FlowLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Top,
             AutoSize = true,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
-            Padding = new Padding(14, 0, 14, 8),
-            BackColor = PageBg,
+            Padding = new Padding(18, 0, 18, 10),
+            BackColor = _palette.PageBg,
         };
         actions.Controls.Add(copyButton);
         actions.Controls.Add(folderButton);
         actions.Controls.Add(diagnosticsButton);
         actions.Controls.Add(closeButton);
 
+        var logCard = new Panel
+        {
+            Tag = "card",
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12),
+            BackColor = _palette.PageBg,
+        };
+        logCard.Paint += (_, e) => ThemePalette.PaintCard(e.Graphics, logCard.ClientSize, _palette.FieldBg, _palette.BorderColor, 12f);
+        logCard.SizeChanged += (_, _) => logCard.Invalidate();
+        logCard.Controls.Add(_output);
+
         var body = new Panel
         {
+            Tag = "chrome",
             Dock = DockStyle.Fill,
-            Padding = new Padding(20, 0, 20, 0),
-            BackColor = PageBg,
+            Padding = new Padding(18, 0, 18, 4),
+            BackColor = _palette.PageBg,
         };
-        body.Controls.Add(_output);
+        body.Controls.Add(logCard);
 
         var header = new Panel
         {
             Name = "HeaderPanel",
             Dock = DockStyle.Top,
-            Height = 62,
-            BackColor = Accent,
-            Padding = new Padding(20, 14, 20, 12),
+            Height = 76,
+            BackColor = _palette.Accent,
+            Padding = new Padding(22, 14, 22, 12),
         };
+        header.Paint += (_, e) => ThemePalette.PaintHeader(e.Graphics, header.ClientRectangle, _palette.Accent);
         header.Controls.Add(new Label
         {
             Text = _ui["LogTitle"],
-            Font = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Point),
+            Font = new Font("Segoe UI Semibold", 14.5f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Color.White,
             AutoSize = true,
-            Location = new Point(20, 14),
+            Location = new Point(22, 14),
             BackColor = Color.Transparent,
         });
         header.Controls.Add(new Label
         {
             Text = _ui["LogSubtitle"],
             Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Color.FromArgb(220, 235, 255),
+            ForeColor = Color.FromArgb(226, 230, 255),
             AutoSize = true,
-            Location = new Point(22, 40),
+            Location = new Point(24, 43),
             BackColor = Color.Transparent,
         });
 
@@ -263,7 +279,7 @@ public sealed class LogViewerForm : Form
 
             if (lines.Count == 0)
             {
-                _output.SelectionColor = Color.FromArgb(120, 120, 120);
+                _output.SelectionColor = _palette.MutedColor;
                 _output.AppendText(_ui["LogEmpty"]);
                 _status.Text = _ui.T("LogLines", 0);
                 return;
@@ -271,7 +287,7 @@ public sealed class LogViewerForm : Form
 
             foreach (var line in lines)
             {
-                _output.SelectionColor = ColorFor(line);
+                _output.SelectionColor = ColorFor(line, _palette);
                 _output.AppendText(line + Environment.NewLine);
             }
 
@@ -326,14 +342,14 @@ public sealed class LogViewerForm : Form
         return LogLevel.Info;
     }
 
-    private static Color ColorFor(string line)
+    private static Color ColorFor(string line, ThemePalette.Palette palette)
     {
         return LineLevel(line) switch
         {
-            LogLevel.Error => Color.FromArgb(170, 30, 30),
-            LogLevel.Warn => Color.FromArgb(150, 95, 0),
-            LogLevel.Debug => Color.FromArgb(120, 120, 120),
-            _ => Color.FromArgb(30, 30, 30),
+            LogLevel.Error => palette.ErrorColor,
+            LogLevel.Warn => palette.WarningColor,
+            LogLevel.Debug => palette.MutedColor,
+            _ => palette.TextColor,
         };
     }
 
@@ -415,69 +431,68 @@ public sealed class LogViewerForm : Form
 
     private void ApplyTheme()
     {
-        if (SystemInformation.HighContrast)
-        {
-            BackColor = SystemColors.Window;
-            ForeColor = SystemColors.WindowText;
-            return;
-        }
+        _palette = ThemePalette.For(_options.DarkMode);
 
-        var dark = _options.DarkMode;
-        var pageBg = dark ? Color.FromArgb(32, 33, 36) : PageBg;
-        var cardBg = dark ? Color.FromArgb(41, 42, 45) : Color.White;
-        var foreground = dark ? Color.FromArgb(232, 234, 237) : Color.Black;
-
-        BackColor = pageBg;
-        ForeColor = foreground;
-        _output.BackColor = dark ? Color.FromArgb(45, 46, 50) : Color.White;
-        _output.ForeColor = foreground;
-        _levelBox.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-        _searchBox.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-        _status.BackColor = pageBg;
+        BackColor = _palette.PageBg;
+        ForeColor = _palette.TextColor;
+        _output.BackColor = _palette.FieldBg;
+        _output.ForeColor = _palette.TextColor;
+        _levelBox.BackColor = _palette.FieldBg;
+        _searchBox.BackColor = _palette.FieldBg;
+        _status.BackColor = _palette.PageBg;
+        _status.ForeColor = _palette.MutedColor;
 
         foreach (Control control in Controls)
         {
-            ThemeControl(control, pageBg, cardBg, foreground, dark);
+            ThemeControl(control, _palette);
         }
     }
 
-    private static void ThemeControl(Control control, Color pageBg, Color cardBg, Color foreground, bool dark)
+    private static void ThemeControl(Control control, ThemePalette.Palette palette)
     {
         switch (control)
         {
             case Panel p when p.Name == "HeaderPanel":
-                p.BackColor = dark ? Color.FromArgb(138, 180, 248) : Accent;
+                p.BackColor = palette.Accent;
                 foreach (Control child in p.Controls)
                 {
                     if (child is Label lbl) lbl.ForeColor = Color.White;
                 }
+                return;
+            case Panel p when (p.Tag as string) == "card":
+                p.BackColor = palette.PageBg;
+                p.Invalidate();
                 break;
             case Panel or TableLayoutPanel or FlowLayoutPanel:
-                control.BackColor = cardBg;
-                control.ForeColor = foreground;
+                control.BackColor = palette.PageBg;
+                control.ForeColor = palette.TextColor;
                 break;
             case Button button:
-                button.BackColor = dark ? Color.FromArgb(55, 57, 61) : SystemColors.Control;
-                button.ForeColor = foreground;
-                button.FlatStyle = FlatStyle.Flat;
+                ThemePalette.StyleButton(button, palette);
+                break;
+            case CheckBox check:
+                check.BackColor = Color.Transparent;
+                check.ForeColor = palette.TextColor;
                 break;
             case Label label:
                 label.BackColor = Color.Transparent;
-                label.ForeColor = foreground;
+                label.ForeColor = Equals(label.Tag, "muted")
+                    ? palette.MutedColor
+                    : palette.TextColor;
                 break;
             case RichTextBox or TextBox or ComboBox:
-                control.BackColor = dark ? Color.FromArgb(45, 46, 50) : Color.White;
-                control.ForeColor = foreground;
+                control.BackColor = palette.FieldBg;
+                control.ForeColor = palette.TextColor;
                 break;
             default:
-                control.BackColor = pageBg;
-                control.ForeColor = foreground;
+                control.BackColor = palette.PageBg;
+                control.ForeColor = palette.TextColor;
                 break;
         }
 
         foreach (Control child in control.Controls)
         {
-            ThemeControl(child, pageBg, cardBg, foreground, dark);
+            ThemeControl(child, palette);
         }
     }
 

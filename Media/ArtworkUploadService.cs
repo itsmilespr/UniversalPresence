@@ -534,11 +534,19 @@ public sealed class ArtworkUploadService
 
     private async Task<string?> UploadToSelfHostedAsync(Payload payload, CancellationToken cancellationToken)
     {
-        var baseUrl = string.IsNullOrWhiteSpace(_options.Artwork.UploadUrl)
-            ? "https://universal-presence-covers-s0q6cn.freebuff.site"
-            : _options.Artwork.UploadUrl.Trim().TrimEnd('/');
-
+        // Sin URL no hay host. Antes se caía en uno del proyecto, que no acepta tokens
+        // ajenos: el usuario creía tener host propio y sus portadas nunca subían.
+        var baseUrl = (_options.Artwork.UploadUrl ?? "").Trim().TrimEnd('/');
         var token = _options.Artwork.UploadApiKey.Trim();
+
+        if (baseUrl.Length == 0)
+        {
+            _log.Warn(
+                "Artwork.UploadMode es «SelfHosted» pero Artwork.UploadUrl está vacío. " +
+                "Escribe la URL de tu host de portadas en Ajustes (guía en cover-host/README.md).");
+            return null;
+        }
+
         if (token.Length == 0)
         {
             _log.Warn(

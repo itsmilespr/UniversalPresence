@@ -10,16 +10,43 @@ permanente: un pequeño servidor que despliegas tú (una sola vez) y al que la a
 portadas con un token. Los enlaces no caducan, nadie más los usa y solo se guardan imágenes de
 carátulas.
 
-La app ya viene con una URL de ejemplo del proyecto; para uso diario conviene desplegar el tuyo.
+## Es gratis y no pide tarjeta
+
+El worker usa **Cloudflare Workers** con **Workers KV**. En el plan gratuito de Cloudflare:
+
+| Recurso | Incluido gratis | Qué pasa al pasarse |
+| --- | --- | --- |
+| Peticiones al worker | 100 000 al día | Cloudflare devuelve un error 1027 |
+| Almacenamiento (KV) | 1 GB | Las escrituras fallan |
+| Lecturas de KV | 100 000 al día | Las lecturas fallan |
+| Escrituras de KV | 1000 al día | Las escrituras fallan |
+| Listados / borrados de KV | 1000 al día (cada uno) | Las operaciones fallan |
+
+**No hay factura:** el plan gratuito rechaza las peticiones cuando llega al límite, no cobra
+el exceso. Y no hace falta tarjeta ni cuenta de pago para activar Workers ni KV (a diferencia
+de R2, el almacenamiento de objetos de Cloudflare, que sí pide tarjeta).
+
+El worker se queda muy por debajo de esos límites:
+
+- Guarda como mucho **300 portadas de 2 MB** (600 MB en el peor caso, con 400 MB de margen).
+- Una subida gasta **1 escritura** y **1 listado** de KV (más 1 borrado por cada portada antigua que se purga).
+- Con uso normal (una portada por canción, y muchas se repiten) son unas 100–200 subidas al
+  día, muy lejos de las 1000.
+
+> **Nota sobre propagación:** Workers KV es eventualmente consistente entre países (puede tardar
+> unos segundos —hasta ~60 s según Cloudflare— en replicarse a otros centros de datos). Si al
+> estrenar una canción Discord aún no ve la portada recién subida, la app usa mientras tanto la
+> búsqueda en catálogos o reintenta en el siguiente cambio.
+
+Si algún día llegaras al límite de escrituras, el worker responde con error: la app avisa en el
+log y sigue mostrando la portada en caché. No se cobra nada.
 
 ## Qué necesitas
 
-- Una cuenta gratuita de [Cloudflare](https://dash.cloudflare.com/sign-up) (el plan gratuito
-  cubre de sobra este uso).
+- Una cuenta gratuita de [Cloudflare](https://dash.cloudflare.com/sign-up).
 - Node.js 18 o superior, solo para el comando de despliegue.
 
-No hace falta tarjeta, dominio propio ni base de datos: el worker usa **R2** (almacenamiento de
-objetos de Cloudflare), que en el plan gratuito incluye 10 GB.
+No hace falta tarjeta, dominio propio ni base de datos.
 
 ## Desplegarlo en cinco minutos
 
@@ -31,24 +58,25 @@ Se despliega con Wrangler:
 npm create cloudflare@latest universal-presence-covers -- --type=hello-world
 cd universal-presence-covers
 
-# 2. Bucket donde se guardan las portadas
-npx wrangler r2 bucket create universal-presence-covers
+# 2. Espacio de nombres de KV donde se guardan las portadas.
+#    El comando imprime un id: cópialo para el paso 3.
+npx wrangler kv namespace create COVERS
 ```
 
 Copia `worker.js` dentro del proyecto (por ejemplo como `src/index.js`) y deja `wrangler.toml`
-así, cambiando solo el nombre del bucket si usaste otro:
+así, con el id que imprimió el paso 2:
 
 ```toml
 name = "universal-presence-covers"
 main = "src/index.js"
 compatibility_date = "2026-11-19"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "universal-presence-covers"
+[[kv_namespaces]]
+binding = "COVERS"
+id = "EL_ID_QUE_IMPRIMIO_WRANGLER"
 ```
 
-El binding **tiene que llamarse `FILES`**: es el nombre que usa el worker.
+El binding **tiene que llamarse `COVERS`**: es el nombre que usa el worker.
 
 ```bash
 # 3. Token de subida (invéntalo: es la contraseña del servidor)
@@ -94,19 +122,23 @@ También puedes indicar la URL base por archivo en lugar de la ventana, en `conf
 
 Controles del worker:
 
-- Solo acepta imágenes: comprueba el tipo declarado **y** los primeros bytes del archivo
-  (JPEG, PNG, GIF, WebP). Un archivo de 10 MB como máximo.
-- Las claves son UUID, así que no se puede adivinar ni sobrescribir una portada.
-- **Retención**: tras cada subida conserva las 1000 portadas más recientes y borra las más
-  antiguas por fecha real de subida. Con el uso normal de una persona eso son meses de
-  historial y muy poco espacio en R2.
+- Solo acepta imágenes: comprueba los primeros bytes del archivo (JPEG, PNG, GIF, WebP) y
+  guarda el tipo que dicen esos bytes, no el que declara el cliente. Un archivo de 2 MB como
+  máximo.
+- El token se compara en tiempo constante.
+- Las claves empiezan por la fecha de subida y llevan un UUID, así que no se puede adivinar ni
+  sobrescribir una portada.
+- **Retención**: tras cada subida conserva las 300 portadas más recientes y borra las más
+  antiguas. Con el uso normal de una persona eso son meses de historial.
+- Si una portada ya se borró, la app lo detecta al revalidarla y la vuelve a subir.
 
 ## Mantenimiento
 
 - **Cambiar el token**: `npx wrangler secret put UPLOAD_TOKEN` y escribe el nuevo valor también
   en Ajustes.
-- **Vaciar el bucket**: `npx wrangler r2 object delete --bucket universal-presence-covers <clave>`
-  o desde el panel de Cloudflare. La app vuelve a subir lo que necesite.
+- **Vaciar las portadas**: `npx wrangler kv key list --namespace-id EL_ID` para ver las claves y
+  `npx wrangler kv key delete --namespace-id EL_ID <clave>` para borrar una, o hazlo desde el
+  panel de Cloudflare (Workers KV). La app vuelve a subir lo que necesite.
 - **Dominio propio** (opcional): en Cloudflare → Workers → tu worker → *Settings* → *Domains
   & Routes* → *Add custom domain*. Luego usa esa URL en Ajustes.
 - **Actualizar el worker**: vuelve a copiar `worker.js` y ejecuta `npx wrangler deploy`.
@@ -124,9 +156,11 @@ carátulas privadas.
 | Síntoma | Causa habitual |
 | --- | --- |
 | «El servidor rechazó la clave» | El token de Ajustes no es el `UPLOAD_TOKEN` del worker. |
-| «No se pudo contactar con el servidor» | URL mal escrita, worker sin desplegar o cuenta de Cloudflare sin R2 activo. |
+| «No se pudo contactar con el servidor» | URL mal escrita o worker sin desplegar. |
 | «El servidor respondió 404 al subir» | La URL incluye una ruta que no existe; debe ser la raíz del worker, sin `/upload`. |
-| «El servidor respondió 500 al subir» | El binding no se llama `FILES` o el bucket no existe. |
+| «El servidor respondió 500 al subir» | El binding no se llama `COVERS` o el id del espacio de nombres está mal. |
+| «El servidor respondió 413» | La imagen pasa de 2 MB. |
+| Error 1027 en el navegador | Se agotaron las 100 000 peticiones del día del plan gratuito; vuelve a medianoche UTC. |
 | Las portadas no aparecen en Discord | El host responde, pero Discord no puede descargar el enlace: comprueba que abrir una URL `/covers/…` en el navegador muestra la imagen. |
 
 ## Alternativa sin subir nada

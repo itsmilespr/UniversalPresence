@@ -22,6 +22,33 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # Un tag que no coincide con <Version> publica binarios que se creen viejos: la app
+      # ofrecería la misma actualización en bucle. Se corta antes de compilar nada.
+      - name: Comprobar que el tag coincide con la versión
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z\.\-]+)?$') {
+            throw "El tag '$tag' no tiene el formato vX.Y.Z ni vX.Y.Z-sufijo."
+          }
+
+          [xml]$csproj = Get-Content UniversalPresence.csproj
+          $version = @($csproj.Project.PropertyGroup.Version) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+
+          if (-not $version) { throw 'UniversalPresence.csproj no declara <Version>.' }
+
+          # Para v1.14.0-beta.1, <Version> debe ser 1.14.0-beta.1: así el binario
+          # embebe el sufijo en InformationalVersion y el actualizador sabe pasar a beta.2 o 1.14.0.
+          $expected = $tag.TrimStart('v')
+          if ($version -ne $expected) {
+            throw "El tag '$tag' no coincide con la versión '$version' del csproj."
+          }
+
+      - name: Ejecutar los tests
+        run: dotnet test UniversalPresence.Tests/UniversalPresence.Tests.csproj -c Release
+
       - name: Publicar ejecutable x64
         run: >
           dotnet publish UniversalPresence.csproj -c Release -r win-x64

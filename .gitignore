@@ -5,6 +5,11 @@ obj/
 .dumps/
 publish/
 publish_test/
+publish-installer/
+# Archivos auxiliares de revision/distribucion local (no forman parte del repo)
+PARA-CLAUDE.md
+UniversalPresence-para-Claude.zip
+Abrir UniversalPresence (nueva version).bat
 .vs/
 *.user
 *.suo

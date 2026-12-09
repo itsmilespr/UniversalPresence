@@ -154,6 +154,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         exitItem.Click += (_, _) => BeginExit();
 
         _menu = new ContextMenuStrip();
+        _menu.Renderer = ThemePalette.CreateMenuRenderer(_options.DarkMode);
         _menu.Items.Add(new ToolStripMenuItem(_ui.AppName)
         {
             Enabled = false,
@@ -345,6 +346,7 @@ public sealed class TrayApplicationContext : ApplicationContext
                 _engine.ApplySettings();
                 _ui = UiText.For(_options.Language);
                 _strings = UiStrings.For(_options.Language);
+                _menu.Renderer = ThemePalette.CreateMenuRenderer(_options.DarkMode);
                 ApplyHotkeys();
                 ApplyOverlay();
             });
@@ -495,6 +497,7 @@ public sealed class TrayApplicationContext : ApplicationContext
                     _engine.ApplySettings();
                     _ui = UiText.For(_options.Language);
                     _strings = UiStrings.For(_options.Language);
+                    _menu.Renderer = ThemePalette.CreateMenuRenderer(_options.DarkMode);
                     ApplyHotkeys();
                     ApplyOverlay();
                     UpdateUi();
@@ -681,6 +684,10 @@ public sealed class TrayApplicationContext : ApplicationContext
                 {
                     _overlay = new OverlayForm(_engine, _options);
                     _overlay.Show();
+                }
+                else
+                {
+                    _overlay.RefreshTheme();
                 }
             }
             else

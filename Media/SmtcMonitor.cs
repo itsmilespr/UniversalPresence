@@ -561,7 +561,7 @@ public sealed class SmtcMonitor : IDisposable
                 }
                 // La lectura de la miniatura (stream + resize + disco) puede tardar varios
                 // segundos en la primera vez; mientras tanto el bucle no puede publicar el
-                // título ni la barra. Se limita a 180 ms: si no llega, se publica ya el
+                // título ni la barra. Se limita a 250 ms: si no llega, se publica ya el
                 // título y la siguiente vuelta toma la carátula cacheada (ArtworkCache
                 // deduplica la extracción en curso, así que no se decodifica dos veces).
                 ArtworkInfo? artwork = null;
@@ -576,7 +576,7 @@ public sealed class SmtcMonitor : IDisposable
                     }
                     else
                     {
-                        _log.Debug($"Lectura de carátula tardó más de 180 ms para '{mediaKey}'; se reintenta en la siguiente vuelta.");
+                        _log.Debug($"Lectura de carátula tardó más de 250 ms para '{mediaKey}'; se reintenta en la siguiente vuelta.");
                         _ = artworkTask.ContinueWith(t =>
                         {
                             if (t.IsFaulted)

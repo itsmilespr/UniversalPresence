@@ -23,13 +23,40 @@ public sealed class PluginHost
 
     public IReadOnlyList<string> PluginNames => _plugins.Select(p => p.Name).ToList();
 
+    private int _notifying;
+
+    /// <summary>
+    /// Avisa a los plugins sin bloquear el bucle del motor: un plugin lento no debe retrasar
+    /// la lectura de SMTC ni la publicación. Si el aviso anterior sigue en marcha, este se
+    /// descarta (no se acumulan tareas); un plugin que se cuelga deja de recibir avisos.
+    /// </summary>
     public void Notify(MediaSnapshot? snapshot)
     {
-        foreach (var plugin in _plugins)
+        if (_plugins.Count == 0)
         {
-            try { plugin.OnTrackChanged(snapshot); }
-            catch (Exception ex) { _log.Warn($"Plugin '{plugin.Name}' failed: {ex.Message}"); }
+            return;
         }
+
+        if (Interlocked.CompareExchange(ref _notifying, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                foreach (var plugin in _plugins)
+                {
+                    try { plugin.OnTrackChanged(snapshot); }
+                    catch (Exception ex) { _log.Warn($"Plugin '{plugin.Name}' failed: {ex.Message}"); }
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref _notifying, 0);
+            }
+        });
     }
 
     private void Load()

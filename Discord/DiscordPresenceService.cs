@@ -20,6 +20,19 @@ public enum PublishPriority
     Content = 2,
 }
 
+/// <summary>Resultado de intentar publicar o limpiar una actividad en Discord.</summary>
+public enum PublishOutcome
+{
+    /// <summary>Discord aceptó el envío (o no hace falta limpiar porque no hay conexión).</summary>
+    Accepted,
+
+    /// <summary>Discord rechazó el payload con un error; no debe reintentarse igual en bucle.</summary>
+    Rejected,
+
+    /// <summary>Fallo transitorio (sin conexión, timeout o reemplazo por otro envío).</summary>
+    RetryableFailure,
+}
+
 /// <summary>
 /// Keeps a Discord IPC connection alive: connects lazily, retries with exponential
 /// backoff when Discord is closed, and throttles SET_ACTIVITY to Discord's limits.
@@ -73,9 +86,8 @@ public sealed class DiscordPresenceService : IAsyncDisposable
 
     /// <summary>
     /// Publishes <paramref name="activity"/>, or clears the presence when it is null.
-    /// Returns false when Discord is not reachable right now (the caller should retry).
     /// </summary>
-    /// <param name="urgent">
+    /// <param name="priority">
     /// El contenido visible cambió (pista, reproductor o portada): se envía en cuanto la
     /// ventana de 5 actualizaciones / 20 s lo permite, sin esperar MinUpdateIntervalMs.
     /// </param>
@@ -84,7 +96,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     /// límite de Discord. En ese caso la actual se descarta sin gastar una actualización:
     /// solo importa la última (saltar canciones rápido no debe encolar estados viejos).
     /// </param>
-    public async Task<bool> PublishAsync(
+    public async Task<PublishOutcome> PublishAsync(
         DiscordActivity? activity,
         CancellationToken cancellationToken,
         PublishPriority priority = PublishPriority.Background,
@@ -93,7 +105,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
         if (!IsConfigured)
         {
             SetState(DiscordConnectionState.Disabled);
-            return false;
+            return PublishOutcome.RetryableFailure;
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -106,7 +118,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 // daba por bueno y la canción anterior se quedaba fija).
                 if (_client is not { IsConnected: true })
                 {
-                    return true;
+                    return PublishOutcome.Accepted;
                 }
 
                 // Quitar la presencia también gasta uno de los cinco huecos de 20 s; sin
@@ -124,14 +136,29 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     _log.Debug("Clear discarded: a newer activity arrived before it was sent.");
-                    return false;
+                    return PublishOutcome.RetryableFailure;
                 }
 
                 try
                 {
-                    await SendActivityAsync(null, cancellationToken).ConfigureAwait(false);
+                    var cleared = await SendActivityAsync(null, cancellationToken).ConfigureAwait(false);
                     RecordSend();
-                    return true;
+
+                    if (cleared)
+                    {
+                        return PublishOutcome.Accepted;
+                    }
+
+                    if (_client is not { IsConnected: true })
+                    {
+                        await DropClientAsync().ConfigureAwait(false);
+                        SetState(DiscordConnectionState.Disconnected);
+                        ScheduleRetry();
+                        return PublishOutcome.RetryableFailure;
+                    }
+
+                    _log.Warn("Discord no aplicó el borrado de la actividad.");
+                    return PublishOutcome.Rejected;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -139,13 +166,13 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                     await DropClientAsync().ConfigureAwait(false);
                     SetState(DiscordConnectionState.Disconnected);
                     ScheduleRetry();
-                    return false;
+                    return PublishOutcome.RetryableFailure;
                 }
             }
 
             if (!await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false))
             {
-                return false;
+                return PublishOutcome.RetryableFailure;
             }
 
             // Un cambio de pista / reproductor / portada sale al instante si queda hueco en
@@ -164,7 +191,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 _log.Debug("Update discarded: a newer one arrived before it was sent.");
-                return false;
+                return PublishOutcome.RetryableFailure;
             }
 
             // La actividad se construyó al leer SMTC. Si hubo espera, se desplazan los
@@ -173,9 +200,25 @@ public sealed class DiscordPresenceService : IAsyncDisposable
 
             try
             {
-                await SendActivityAsync(activity, cancellationToken).ConfigureAwait(false);
+                var accepted = await SendActivityAsync(activity, cancellationToken).ConfigureAwait(false);
                 RecordSend();
-                return true;
+
+                if (accepted)
+                {
+                    return PublishOutcome.Accepted;
+                }
+
+                // Si el pipe se cerró mientras esperábamos el ack, es desconexión (reintentable).
+                if (_client is not { IsConnected: true })
+                {
+                    await DropClientAsync().ConfigureAwait(false);
+                    SetState(DiscordConnectionState.Disconnected);
+                    ScheduleRetry();
+                    return PublishOutcome.RetryableFailure;
+                }
+
+                _log.Warn("Discord rechazó la actividad; se reintentará con el siguiente cambio.");
+                return PublishOutcome.Rejected;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -183,7 +226,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 await DropClientAsync().ConfigureAwait(false);
                 SetState(DiscordConnectionState.Disconnected);
                 ScheduleRetry();
-                return false;
+                return PublishOutcome.RetryableFailure;
             }
         }
         catch (OperationCanceledException)
@@ -194,7 +237,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
         {
             _log.Warn($"Error hablando con Discord: {ex.Message}");
             ScheduleRetry();
-            return false;
+            return PublishOutcome.RetryableFailure;
         }
         finally
         {
@@ -290,14 +333,14 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     /// Escribe la actividad con un límite de tiempo. Un pipe que Discord no vacía no puede
     /// dejar la presencia congelada para siempre: si vence, se trata como conexión rota.
     /// </summary>
-    private async Task SendActivityAsync(DiscordActivity? activity, CancellationToken cancellationToken)
+    private async Task<bool> SendActivityAsync(DiscordActivity? activity, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(SendTimeout);
 
         try
         {
-            await _client!.SetActivityAsync(activity, timeout.Token).ConfigureAwait(false);
+            return await _client!.SetActivityAsync(activity, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

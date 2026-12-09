@@ -129,6 +129,11 @@ internal static class Program
         {
             log.Info($"Universal Presence {typeof(Program).Assembly.GetName().Version} · configuration: {options.ConfigPath}");
 
+            if (!string.IsNullOrWhiteSpace(options.SecretsWarning))
+            {
+                log.Warn(options.SecretsWarning);
+            }
+
             if (cli.ConsoleMode)
             {
                 return DiagnosticsRunner.RunAsync(options, log, cli).GetAwaiter().GetResult();

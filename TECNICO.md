@@ -28,6 +28,7 @@ Para instalar y usar la app, empieza por el [README](README.md).
 | `Localization/UiStrings.cs` | Diccionario por idioma para las cadenas nuevas (controles, estadísticas, ausencia, canal, portadas propias, Last.fm y asistente) en en/es/pt/fr/de/it/zh, con caída a inglés. |
 | `Tray/StatsForm.cs` | Panel de estadísticas: tarjetas de totales, top artistas/canciones, últimos 7 días, filtro por periodo y exportación CSV. |
 | `Tray/FirstRunForm.cs` | Asistente inicial: idioma, arranque con Windows, avisos, historial, overlay, estado de Discord y explicación de portadas/privacidad. |
+| `Tray/ThemePalette.cs` | Paleta compartida (modo claro/oscuro), cabeceras con degradado, tarjetas redondeadas y renderizador del menú de bandeja. |
 | `Media/SmtcMonitor.cs` | Cachea sesiones, sesión actual, metadatos, playback y timeline (eventos + TTL de 10 s/15 s/2 s) para no crear objetos WinRT cada segundo. La posición se proyecta desde `LastUpdated`, así que la barra sigue exacta. |
 | `Localization/PresenceText.cs` | Textos de la presencia en 18 idiomas (inglés por defecto): estado, álbum y botones. Se elige con `Language` en `config.json`. |
 | `Discord/DiscordIpcClient.cs` | Named pipe `discord-ipc-0..9`, handshake `{v:1, client_id}`, frames de 8 bytes (op + longitud), `PING`→`PONG`, `SET_ACTIVITY`. |
@@ -179,7 +180,7 @@ primer arranque y se aplica en caliente al guardar desde la ventana de configura
 | `Artwork.Mode` | `"Auto"` | `Auto`, `ExternalUrl`, `Lookup`, `DiscordAsset` o `None`. |
 | `Artwork.UploadMode` | `"Catbox"` | `Catbox` (Litterbox, sin clave), `Imgur`, `SelfHosted` (host propio permanente) o `None`. |
 | `Artwork.UploadApiKey` | `""` | Client-ID de Imgur o token del host propio. Se guarda cifrado con DPAPI en `secrets.dpapi.json`, nunca en `config.json`. |
-| `Artwork.UploadUrl` | `""` | URL base del host propio de carátulas (SelfHosted). El host expone `POST /upload`, `GET|HEAD /covers/<clave>`, `DELETE /covers/<clave>` y conserva las 1000 portadas más recientes. Guía en `cover-host/README.md`. |
+| `Artwork.UploadUrl` | `""` | URL base del host propio de carátulas (SelfHosted). Sin URL no se sube nada (no hay host por defecto). El host expone `POST /upload`, `GET|HEAD /covers/<clave>`, `DELETE /covers/<clave>` y conserva las 300 portadas más recientes en Workers KV. Guía en `cover-host/README.md`. |
 | `Artwork.ExternalUrlBase` | `""` | Base HTTPS propia para servir las carátulas. |
 | `Artwork.FallbackAssetKey` | `""` | Asset de respaldo sin portada. |
 | `IgnoredPlayers` | navegadores (Firefox, Chrome, Edge, Brave, Opera, Vivaldi y derivados de Firefox) | Lista **negra** por subcadena sobre AUMID, proceso y nombre. Firefox publica un AUMID opaco (el hash del acceso directo), así que solo se puede ignorar si antes se resuelve su ejecutable: por eso la resolución de identidad es lo que hace efectiva la lista. |
@@ -238,6 +239,14 @@ Registro: `%LOCALAPPDATA%\UniversalPresence\logs\presence.log` (rotación a 2 MB
 - El ejecutable solo se firma cuando el repositorio tiene el certificado en Secrets; sin él,
   SmartScreen puede avisar la primera vez.
 - El contador de repeticiones se guarda en memoria, no entre sesiones.
+- Las barras de desplazamiento de los controles nativos (RichTextBox del visor de registro y
+  los paneles con `AutoScroll` de Ajustes y el asistente) siguen el tema claro del sistema
+  incluso en modo oscuro: WinForms/.NET 8 no expone API para tematizarlas y forzarlo
+  mediante DWM o subclase de ventana rompería el desplazamiento y el escalado DPI. Se
+  documenta como limitación conocida en lugar de implementar una solución defectuosa.
+- El overlay flotante evita ahora el reloj cuando la barra de tareas se oculta
+  automáticamente (se detecta con `SHAppBarMessage`); con la barra visible usa el área de
+  trabajo normal. La posición inicial sigue basándose en la pantalla principal.
 
 ## 10. Publicación
 

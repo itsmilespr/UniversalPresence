@@ -30,8 +30,17 @@ public static class SecretProtector
         return Prefix + Convert.ToBase64String(protectedBytes);
     }
 
-    public static string Unprotect(string? value)
+    public static string Unprotect(string? value) => Unprotect(value, out _);
+
+    /// <summary>
+    /// Igual que <see cref="Unprotect(string?)"/>, pero informa de un fallo de descifrado.
+    /// Pasa cuando el archivo se copia a otro usuario o equipo: DPAPI no lo puede abrir y el
+    /// secreto se descarta. El aviso permite explicarlo en el log en vez de perderlo en silencio.
+    /// </summary>
+    public static string Unprotect(string? value, out bool failed)
     {
+        failed = false;
+
         if (string.IsNullOrEmpty(value))
         {
             return "";
@@ -51,6 +60,7 @@ public static class SecretProtector
         }
         catch
         {
+            failed = true;
             return "";
         }
     }

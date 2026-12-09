@@ -23,6 +23,13 @@ public sealed class AppOptions
     };
 
     public static JsonSerializerOptions SerializerOptionsPublic => SerializerOptions;
+
+    /// <summary>
+    /// Aviso del último arranque al cargar los secretos guardados (null si todos se
+    /// descifraron). Lo escribe <see cref="LoadSecrets"/> y lo registra el arranque.
+    /// </summary>
+    [JsonIgnore]
+    public string? SecretsWarning { get; set; }
     /// <summary>Discord application (client) id. Create an app at https://discord.com/developers/applications.</summary>
     public string DiscordClientId { get; set; } = "1558323929766953042";
 
@@ -975,17 +982,40 @@ public sealed class AppOptions
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            options.DiscordAccessToken = SecretProtector.Unprotect(GetString(root, "discordAccessToken"));
-            options.DiscordRefreshToken = SecretProtector.Unprotect(GetString(root, "discordRefreshToken"));
-            options.DiscordClientSecret = SecretProtector.Unprotect(GetString(root, "discordClientSecret"));
-            options.LastFmApiKey = SecretProtector.Unprotect(GetString(root, "lastFmApiKey"));
-            options.LastFmSecret = SecretProtector.Unprotect(GetString(root, "lastFmSecret"));
-            options.LastFmSessionKey = SecretProtector.Unprotect(GetString(root, "lastFmSessionKey"));
+            // DPAPI falla si el archivo viene de otro usuario o equipo. Antes se perdía en
+            // silencio y el usuario veía desaparecer su token; ahora queda un aviso en el log.
+            var failed = 0;
 
-            var artworkToken = SecretProtector.Unprotect(GetString(root, "artworkUploadApiKey"));
+            string Read(string key)
+            {
+                var text = SecretProtector.Unprotect(GetString(root, key), out var bad);
+                if (bad)
+                {
+                    failed++;
+                }
+
+                return text;
+            }
+
+            options.DiscordAccessToken = Read("discordAccessToken");
+            options.DiscordRefreshToken = Read("discordRefreshToken");
+            options.DiscordClientSecret = Read("discordClientSecret");
+            options.LastFmApiKey = Read("lastFmApiKey");
+            options.LastFmSecret = Read("lastFmSecret");
+            options.LastFmSessionKey = Read("lastFmSessionKey");
+
+            var artworkToken = Read("artworkUploadApiKey");
             if (!string.IsNullOrEmpty(artworkToken) && options.Artwork is not null)
             {
                 options.Artwork.UploadApiKey = artworkToken;
+            }
+
+            if (failed > 0)
+            {
+                options.SecretsWarning =
+                    $"No se pudieron descifrar {failed} secreto(s) guardado(s). " +
+                    "Pasa cuando la carpeta de datos se copia a otro usuario o equipo: " +
+                    "vuelve a escribirlos en Ajustes.";
             }
         }
         catch
@@ -1043,8 +1073,8 @@ public sealed class ArtworkOptions
     public string UploadApiKey { get; set; } = "";
 
     /// <summary>
-    /// Base URL of our own cover host, e.g. https://universal-presence-covers.example.com.
-    /// Used when UploadMode is SelfHosted. Empty uses the built-in default host.
+    /// Base URL of our own cover host, e.g. https://tu-worker.workers.dev.
+    /// Used when UploadMode is SelfHosted. Empty disables SelfHosted uploads (no default host).
     /// </summary>
     public string UploadUrl { get; set; } = "";
 

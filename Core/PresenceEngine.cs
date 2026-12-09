@@ -211,6 +211,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _programIcons.InvalidateFailures();
         _artworkUpload.InvalidateFailures();
 
+        _rejectedKey = null;
         Interlocked.Exchange(ref _forceRepublish, 1);
         Interlocked.Exchange(ref _restartMonitorRequested, 1);
         _signal.Set();
@@ -227,6 +228,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             snapshot.Artist,
             snapshot.Album,
             ((long)snapshot.Duration.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+    /// <summary>
     /// Fuerza un reenvío inmediato de la actividad (menú de bandeja, <c>command.txt</c>).
     /// Útil cuando Discord se quedó con una portada o un título viejo tras reconectar.
     /// </summary>
@@ -239,6 +241,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _artworkUpload.InvalidateFailures();
 
         _desiredKey = null;
+        _rejectedKey = null;
         Interlocked.Exchange(ref _manualResync, 1);
         Interlocked.Exchange(ref _forceRepublish, 1);
         _signal.Set();
@@ -288,7 +291,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         {
                             _idleCleared = away;
                             _desiredKey = null;
-                            _hasPublishAnchor = false;
+                            _publishAnchor = null;
                             _log.Info(away
                                 ? "Usuario ausente o sesión bloqueada: se oculta la presencia."
                                 : "Usuario de vuelta: se republica la presencia.");
@@ -409,15 +412,17 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                                 snapshot = ApplyProgramIcon(snapshot);
                             }
 
-                            if (_hasPublishAnchor
+                            var anchor = _publishAnchor;
+
+                            if (anchor is not null
                                 && string.Equals(
                                     _publishedTrackKey,
                                     TrackKey(snapshot!),
                                     StringComparison.Ordinal))
                             {
                                 var expected = snapshot!.Status == PlaybackState.Playing
-                                    ? _publishedPosition + (DateTimeOffset.UtcNow - _publishedAnchorAt)
-                                    : _publishedPosition;
+                                    ? anchor.Position + (DateTimeOffset.UtcNow - anchor.At)
+                                    : anchor.Position;
                                 var seekDelta = (snapshot.Position - expected).Duration();
 
                                 // Un seek de menos de 350 ms no se nota; cualquier salto

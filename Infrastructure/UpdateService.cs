@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -9,7 +10,13 @@ using UniversalPresence.Configuration;
 namespace UniversalPresence.Infrastructure;
 
 /// <summary>Una release más nueva publicada en GitHub.</summary>
-public sealed record UpdateInfo(Version Version, string Tag, string DownloadUrl, long Size, string? Sha256);
+public sealed record UpdateInfo(
+    Version Version,
+    string Tag,
+    string DownloadUrl,
+    long Size,
+    string? Sha256,
+    string PreRelease = "");
 
 /// <summary>
 /// Busca, descarga y aplica actualizaciones desde GitHub Releases.
@@ -45,6 +52,9 @@ public sealed class UpdateService : IDisposable
 
     public Version CurrentVersion { get; } =
         Normalize(typeof(UpdateService).Assembly.GetName().Version ?? new Version(1, 0, 0));
+
+    /// <summary>Sufijo de prelanzamiento de esta compilación (p. ej. "beta.1"), o "" si es estable.</summary>
+    public string CurrentPreRelease { get; } = ReadCurrentPreRelease();
 
     public UpdateInfo? Available => _available;
 
@@ -94,7 +104,7 @@ public sealed class UpdateService : IDisposable
                 continue;
             }
 
-            if (best is null || candidate.Version > best.Version)
+            if (best is null || CompareVersions(candidate.Version, candidate.PreRelease, best.Version, best.PreRelease) > 0)
             {
                 best = candidate;
             }
@@ -116,7 +126,7 @@ public sealed class UpdateService : IDisposable
     }
 
     private UpdateInfo? ParseRelease(JsonElement root) =>
-        ParseReleaseCore(root, CurrentVersion, AssetNameForThisProcess, _log);
+        ParseReleaseCore(root, CurrentVersion, AssetNameForThisProcess, _log, CurrentPreRelease);
 
     /// <summary>
     /// La release publica un binario nativo para ARM64 además del x64. Si la app corre en
@@ -130,7 +140,8 @@ public sealed class UpdateService : IDisposable
         JsonElement root,
         Version currentVersion,
         string assetName,
-        Log? log)
+        Log? log,
+        string currentPreRelease = "")
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
@@ -145,7 +156,11 @@ public sealed class UpdateService : IDisposable
 
         tag = tag.Trim();
 
-        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version))
+        // Un tag con sufijo (v1.14.0-beta.1) se parte en versión numérica + prelanzamiento,
+        // para comparar correctamente beta.1 < beta.2 < 1.14.0 estable.
+        var (numeric, preRelease) = SplitTag(tag);
+
+        if (!Version.TryParse(numeric, out var version))
         {
             log?.Debug($"Release '{tag}' has no recognizable version.");
             return null;
@@ -153,9 +168,9 @@ public sealed class UpdateService : IDisposable
 
         version = Normalize(version);
 
-        if (version.CompareTo(currentVersion) <= 0)
+        if (CompareVersions(version, preRelease, Normalize(currentVersion), currentPreRelease) <= 0)
         {
-            log?.Debug($"No updates: {tag} is not newer than {currentVersion}.");
+            log?.Debug($"No updates: {tag} is not newer than {FormatVersion(currentVersion, currentPreRelease)}.");
             return null;
         }
 
@@ -192,7 +207,7 @@ public sealed class UpdateService : IDisposable
                 }
             }
 
-            return new UpdateInfo(version, tag, downloadUrl, size, sha256);
+            return new UpdateInfo(version, tag, downloadUrl, size, sha256, preRelease);
         }
 
         log?.Debug($"La release {tag} no incluye {assetName}.");
@@ -614,6 +629,78 @@ public sealed class UpdateService : IDisposable
 
     private static Version Normalize(Version version) =>
         new(version.Major, version.Minor, Math.Max(version.Build, 0));
+
+    private static string ReadCurrentPreRelease()
+    {
+        var info = typeof(UpdateService).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        if (string.IsNullOrWhiteSpace(info))
+        {
+            return "";
+        }
+
+        return SplitTag(info).PreRelease;
+    }
+
+    internal static (string Numeric, string PreRelease) SplitTag(string tag)
+    {
+        // En .NET 8 el SDK añade "+<commit>" a InformationalVersion; los metadatos de build
+        // no participan en el orden de versiones.
+        var withoutBuild = tag.Trim().TrimStart('v', 'V').Split('+', 2)[0];
+        var parts = withoutBuild.Split('-', 2);
+        return (parts[0].Trim(), parts.Length > 1 ? parts[1].Trim() : "");
+    }
+
+    internal static int CompareVersions(Version aNum, string aPre, Version bNum, string bPre)
+    {
+        var numericCompare = Normalize(aNum).CompareTo(Normalize(bNum));
+        if (numericCompare != 0)
+        {
+            return numericCompare;
+        }
+
+        var aEmpty = string.IsNullOrWhiteSpace(aPre);
+        var bEmpty = string.IsNullOrWhiteSpace(bPre);
+        if (aEmpty && bEmpty) return 0;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+
+        var aParts = aPre.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var bParts = bPre.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var count = Math.Min(aParts.Length, bParts.Length);
+
+        for (var i = 0; i < count; i++)
+        {
+            var aIsInt = int.TryParse(aParts[i], NumberStyles.None, CultureInfo.InvariantCulture, out var aInt);
+            var bIsInt = int.TryParse(bParts[i], NumberStyles.None, CultureInfo.InvariantCulture, out var bInt);
+
+            int cmp;
+            if (aIsInt && bIsInt)
+            {
+                cmp = aInt.CompareTo(bInt);
+            }
+            else if (aIsInt != bIsInt)
+            {
+                cmp = aIsInt ? -1 : 1;
+            }
+            else
+            {
+                cmp = StringComparer.OrdinalIgnoreCase.Compare(aParts[i], bParts[i]);
+            }
+
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+        }
+
+        return aParts.Length.CompareTo(bParts.Length);
+    }
+
+    private static string FormatVersion(Version version, string preRelease) =>
+        string.IsNullOrWhiteSpace(preRelease) ? version.ToString() : $"{version}-{preRelease}";
 
     private static HttpClient CreateClient()
     {

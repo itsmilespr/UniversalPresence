@@ -4,6 +4,27 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.13.2] - 2026-12-09
+
+### Added
+- Rediseño visual completo y unificado en toda la aplicación (`Tray/ThemePalette.cs`): **Estadísticas**, **Visor de registro**, **Asistente inicial**, **Overlay flotante** (con carátula, barra de progreso y arrastre) y menú de bandeja ahora comparten la misma estética Blurple con soporte completo para **modo oscuro y claro**.
+- Rediseño de la web del proyecto (`docs/index.html` y `docs/developers.html`) con selector de idioma **EN / ES**, vista previa interactiva de Discord en vivo, galería de la interfaz, botones de copia en bloques de código y enlaces directos al instalador y versión portable.
+- Confirmación real de Discord por `nonce` en `SetActivityAsync` y tests de IPC con servidor de pipe falso (`DiscordIpcClientTests`).
+- Comprobación automática en el workflow de release de que el tag coincide con `<Version>` y ejecución de `dotnet test` antes de publicar binarios.
+
+### Changed
+- El host propio de portadas (`cover-host/worker.js`) usa **Workers KV** en lugar de R2 (gratis y sin requerir tarjeta en Cloudflare), con comparación de token en tiempo constante, límite de tamaño previo por `Content-Length`, detección por magic bytes y soporte `HEAD` en CORS.
+- Eliminado el host por defecto en modo `SelfHosted`: ahora requiere configurar explícitamente tu URL de host.
+- `PluginHost.Notify` se ejecuta fuera del bucle principal para que un plugin lento no congele la lectura de SMTC.
+- Al conectar con Discord cerrado se enumeran los pipes existentes en lugar de esperar 250 ms por cada uno de los diez posibles.
+- Aviso claro en el arranque si DPAPI no puede descifrar secretos guardados en otro equipo o usuario.
+
+### Fixed
+- Evitado el bucle de reenvíos infinitos cuando Discord rechaza una actividad con error (`_rejectedKey`) y la falsa aceptación al cancelar/caducar `SetActivityAsync`.
+- Comparación SemVer completa de tags beta (`v1.14.0-beta.1` → `beta.2` → `1.14.0`) usando `AssemblyInformationalVersion`.
+- Corregida la carrera al leer posición e instante de la barra agrupándolos en `PublishAnchor`.
+- Corregidos los colores de texto del Visor de registro en modo oscuro.
+
 ## [1.13.1] - 2026-12-09
 
 ### Fixed

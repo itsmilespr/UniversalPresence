@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,6 +21,15 @@ public sealed class DiscordIpcClient : IAsyncDisposable
     private const int OpPing = 3;
     private const int OpPong = 4;
     private const int MaxFrameBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Plazo para la respuesta de Discord a un SET_ACTIVITY. En local llega en milisegundos;
+    /// el margen existe para no frenar la publicación cuando el cliente no contesta.
+    /// </summary>
+    private static readonly TimeSpan AckTimeout = TimeSpan.FromMilliseconds(800);
+
+    /// <summary>Confirmaciones pendientes, por <c>nonce</c>.</summary>
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingAcks = new();
 
     private readonly NamedPipeClientStream _pipe;
     private readonly Log _log;
@@ -64,11 +74,14 @@ public sealed class DiscordIpcClient : IAsyncDisposable
                 .ConfigureAwait(false);
         }
 
-        for (var index = 0; index < 10; index++)
+        // Con Discord cerrado no existe ningún pipe: sin esta lista se probaban diez nombres
+        // con 250 ms de espera cada uno y el servicio quedaba bloqueado 2,5 s (con el hueco
+        // del límite de Discord ya tomado) en cada intento de reconexión.
+        foreach (var pipeName in DiscordPipeNames())
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var client = await TryConnectAsync($"discord-ipc-{index}", clientId, readyTimeout, log, cancellationToken)
+            var client = await TryConnectAsync(pipeName, clientId, readyTimeout, log, cancellationToken)
                 .ConfigureAwait(false);
 
             if (client is not null)
@@ -78,6 +91,40 @@ public sealed class DiscordIpcClient : IAsyncDisposable
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Nombres de pipe de Discord que existen ahora mismo (discord-ipc-0 .. 9). Si la lista
+    /// del sistema no se puede leer se prueban los diez de siempre.
+    /// </summary>
+    private static IReadOnlyList<string> DiscordPipeNames()
+    {
+        var fallback = Enumerable.Range(0, 10).Select(index => $"discord-ipc-{index}").ToArray();
+
+        try
+        {
+            var all = Directory.GetFiles(@"\\.\pipe\");
+
+            // Un listado vacío no es «Discord cerrado», es que no se pudo leer: se reintenta
+            // con los nombres conocidos para no romper la conexión.
+            if (all.Length == 0)
+            {
+                return fallback;
+            }
+
+            return all
+                .Select(Path.GetFileName)
+                .Where(name => name is not null
+                    && name.StartsWith("discord-ipc-", StringComparison.OrdinalIgnoreCase))
+                .Select(name => name!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        catch
+        {
+            return fallback;
+        }
     }
 
     private static async Task<DiscordIpcClient?> TryConnectAsync(
@@ -139,7 +186,13 @@ public sealed class DiscordIpcClient : IAsyncDisposable
         return null;
     }
 
-    public async Task SetActivityAsync(DiscordActivity? activity, CancellationToken cancellationToken)
+    /// <summary>
+    /// Envía la actividad y espera la respuesta de Discord para ese <c>nonce</c>. Devuelve
+    /// false solo cuando Discord contesta con un error (payload inválido, URL no admitida…):
+    /// la escritura salió bien, así que la conexión se mantiene. Si Discord no contesta en el
+    /// plazo se da por aceptada, porque hay versiones que no envían confirmación.
+    /// </summary>
+    public async Task<bool> SetActivityAsync(DiscordActivity? activity, CancellationToken cancellationToken)
     {
         var args = new JsonObject
         {
@@ -151,14 +204,39 @@ public sealed class DiscordIpcClient : IAsyncDisposable
             args["activity"] = JsonSerializer.SerializeToNode(activity, DiscordJson.Options);
         }
 
+        var nonce = $"up-{Interlocked.Increment(ref _nonce)}";
+
         var frame = new JsonObject
         {
             ["cmd"] = "SET_ACTIVITY",
             ["args"] = args,
-            ["nonce"] = $"up-{Interlocked.Increment(ref _nonce)}",
+            ["nonce"] = nonce,
         };
 
-        await SendFrameAsync(OpFrame, frame, cancellationToken).ConfigureAwait(false);
+        var ack = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingAcks[nonce] = ack;
+
+        try
+        {
+            await SendFrameAsync(OpFrame, frame, cancellationToken).ConfigureAwait(false);
+
+            // El temporizador se cancela al terminar: sin esto quedaba vivo hasta su
+            // vencimiento en cada envío.
+            using var ackTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var finished = await Task.WhenAny(ack.Task, Task.Delay(AckTimeout, ackTimeout.Token))
+                .ConfigureAwait(false);
+            ackTimeout.Cancel();
+
+            // Si venció la cancelación externa (cierre de app o SendTimeout), nunca se da por
+            // aceptada la actividad: el servicio debe enterarse y reconectar si hace falta.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return finished != ack.Task || ack.Task.Result;
+        }
+        finally
+        {
+            _pendingAcks.TryRemove(nonce, out _);
+        }
     }
 
     private async Task ReaderLoopAsync()
@@ -204,6 +282,14 @@ public sealed class DiscordIpcClient : IAsyncDisposable
             _connected = false;
             _ready.TrySetResult(false);
 
+            // Ninguna confirmación va a llegar: los envíos en espera se dan por fallidos.
+            foreach (var pending in _pendingAcks)
+            {
+                pending.Value.TrySetResult(false);
+            }
+
+            _pendingAcks.Clear();
+
             if (!_cts.IsCancellationRequested && Interlocked.Exchange(ref _closedRaised, 1) == 0)
             {
                 Closed?.Invoke(this);
@@ -243,6 +329,11 @@ public sealed class DiscordIpcClient : IAsyncDisposable
                 ? cmd.GetString()
                 : null;
 
+            var nonce = root.TryGetProperty("nonce", out var nonceElement)
+                && nonceElement.ValueKind == JsonValueKind.String
+                ? nonceElement.GetString()
+                : null;
+
             if (!root.TryGetProperty("evt", out var evt)
                 || evt.ValueKind != JsonValueKind.String
                 || evt.GetString() is null)
@@ -261,10 +352,12 @@ public sealed class DiscordIpcClient : IAsyncDisposable
                             ? msg.GetString()
                             : "";
                         _log.Warn($"Discord rechazó la actividad (código {code.GetInt32()}): {message}");
+                        CompleteAck(nonce, false);
                     }
                     else
                     {
                         _log.Debug("Discord confirmed SET_ACTIVITY (activity accepted).");
+                        CompleteAck(nonce, true);
                     }
                 }
 
@@ -281,12 +374,27 @@ public sealed class DiscordIpcClient : IAsyncDisposable
                 case "ERROR":
                     _log.Warn($"Discord devolvió un error: {root.GetRawText()}");
                     _ready.TrySetResult(false);
+                    CompleteAck(nonce, false);
                     break;
             }
         }
         catch (JsonException ex)
         {
             _log.Debug($"Respuesta IPC de Discord no interpretable: {ex.Message}");
+        }
+    }
+
+    /// <summary>Resuelve la espera del envío cuyo <c>nonce</c> acaba de contestar Discord.</summary>
+    private void CompleteAck(string? nonce, bool accepted)
+    {
+        if (nonce is null)
+        {
+            return;
+        }
+
+        if (_pendingAcks.TryRemove(nonce, out var ack))
+        {
+            ack.TrySetResult(accepted);
         }
     }
 

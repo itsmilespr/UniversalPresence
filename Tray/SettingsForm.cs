@@ -33,7 +33,6 @@ public sealed class SettingsForm : Form
     private Button _cancelButton = null!;
     private readonly List<Button> _navButtons = new();
     private readonly List<Panel> _pages = new();
-    private readonly HashSet<Control> _rounded = new();
     private readonly Font _navFont = new("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
     private readonly Font _navFontSelected = new("Segoe UI", 9.75f, FontStyle.Bold, GraphicsUnit.Point);
     private int _pageIndex;
@@ -506,91 +505,20 @@ public sealed class SettingsForm : Form
     }
 
     /// <summary>Cabecera con degradado del acento y un halo suave.</summary>
-    private void PaintHeader(Graphics graphics)
-    {
-        if (SystemInformation.HighContrast)
-        {
-            return;
-        }
-
-        var rectangle = new Rectangle(0, 0, _headerPanel.Width, _headerPanel.Height);
-        if (rectangle.Width <= 0 || rectangle.Height <= 0)
-        {
-            return;
-        }
-
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var brush = new LinearGradientBrush(rectangle, Accent, ControlPaint.Dark(Accent, 0.22f), 0f);
-        graphics.FillRectangle(brush, rectangle);
-
-        using var glow = new SolidBrush(Color.FromArgb(26, 255, 255, 255));
-        graphics.FillEllipse(glow, rectangle.Width - 260, -110, 300, 240);
-    }
+    private void PaintHeader(Graphics graphics) =>
+        ThemePalette.PaintHeader(graphics, _headerPanel.ClientRectangle, Accent);
 
     /// <summary>Tarjeta redondeada con borde: el fondo de la página se ve en las esquinas.</summary>
-    private static void PaintCard(Graphics graphics, Size size)
-    {
-        if (size.Width <= 2 || size.Height <= 2)
-        {
-            return;
-        }
-
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = RoundedPath(new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f), 14f);
-        using var fill = new SolidBrush(CardBg);
-        graphics.FillPath(fill, path);
-        using var pen = new Pen(BorderColor);
-        graphics.DrawPath(pen, path);
-    }
+    private static void PaintCard(Graphics graphics, Size size) =>
+        ThemePalette.PaintCard(graphics, size, CardBg, BorderColor);
 
     /// <summary>Línea de un píxel que separa la cabecera y el pie del contenido.</summary>
-    private static void PaintDivider(Graphics graphics, int width)
-    {
-        if (SystemInformation.HighContrast || width <= 0)
-        {
-            return;
-        }
-
-        using var pen = new Pen(BorderColor);
-        graphics.DrawLine(pen, 0, 0, width, 0);
-    }
+    private static void PaintDivider(Graphics graphics, int width) =>
+        ThemePalette.PaintDivider(graphics, width, BorderColor);
 
     /// <summary>Esquinas redondeadas sin repintar: el control conserva su región al cambiar de tamaño.</summary>
-    private void Rounded(Control control, int radius)
-    {
-        if (radius <= 0 || !_rounded.Add(control))
-        {
-            return;
-        }
-
-        void Update()
-        {
-            if (control.Width <= 0 || control.Height <= 0)
-            {
-                return;
-            }
-
-            using var path = RoundedPath(new RectangleF(0, 0, control.Width, control.Height), radius);
-            control.Region = new Region(path);
-        }
-
-        Update();
-        control.SizeChanged += (_, _) => Update();
-    }
-
-    private static GraphicsPath RoundedPath(RectangleF rectangle, float radius)
-    {
-        var path = new GraphicsPath();
-        var diameter = radius * 2f;
-
-        path.AddArc(rectangle.X, rectangle.Y, diameter, diameter, 180, 90);
-        path.AddArc(rectangle.Right - diameter, rectangle.Y, diameter, diameter, 270, 90);
-        path.AddArc(rectangle.Right - diameter, rectangle.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(rectangle.X, rectangle.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-
-        return path;
-    }
+    private void Rounded(Control control, int radius) =>
+        ThemePalette.ApplyRounded(control, radius);
 
     private static CheckBox MakeCheck(string text, bool value, string name) => new CheckBox
     {
@@ -1899,43 +1827,16 @@ public sealed class SettingsForm : Form
 
     private void ApplyTheme()
     {
-        // Con alto contraste del sistema mandan los colores del sistema.
-        if (SystemInformation.HighContrast)
-        {
-            Accent = SystemColors.Highlight;
-            AccentSoft = SystemColors.Control;
-            PageBg = SystemColors.Window;
-            NavBg = SystemColors.Control;
-            CardBg = SystemColors.Window;
-            BorderColor = SystemColors.ControlDark;
-            TextColor = SystemColors.WindowText;
-            MutedColor = SystemColors.WindowText;
-            FieldBg = SystemColors.Window;
-        }
-        else if (_darkMode is { Checked: true })
-        {
-            Accent = Color.FromArgb(122, 135, 255);
-            AccentSoft = Color.FromArgb(46, 51, 78);
-            PageBg = Color.FromArgb(23, 25, 31);
-            NavBg = Color.FromArgb(28, 30, 37);
-            CardBg = Color.FromArgb(33, 36, 43);
-            BorderColor = Color.FromArgb(52, 56, 68);
-            TextColor = Color.FromArgb(232, 234, 240);
-            MutedColor = Color.FromArgb(150, 156, 170);
-            FieldBg = Color.FromArgb(40, 43, 52);
-        }
-        else
-        {
-            Accent = Color.FromArgb(88, 101, 242);
-            AccentSoft = Color.FromArgb(238, 240, 255);
-            PageBg = Color.FromArgb(246, 247, 251);
-            NavBg = Color.FromArgb(251, 252, 255);
-            CardBg = Color.White;
-            BorderColor = Color.FromArgb(226, 230, 238);
-            TextColor = Color.FromArgb(28, 32, 40);
-            MutedColor = Color.FromArgb(112, 120, 134);
-            FieldBg = Color.White;
-        }
+        var palette = ThemePalette.For(_darkMode is { Checked: true });
+        Accent = palette.Accent;
+        AccentSoft = palette.AccentSoft;
+        PageBg = palette.PageBg;
+        NavBg = palette.NavBg;
+        CardBg = palette.CardBg;
+        BorderColor = palette.BorderColor;
+        TextColor = palette.TextColor;
+        MutedColor = palette.MutedColor;
+        FieldBg = palette.FieldBg;
 
         BackColor = PageBg;
         ForeColor = TextColor;
@@ -1994,6 +1895,11 @@ public sealed class SettingsForm : Form
             case TextBox textBox:
                 textBox.BackColor = FieldBg;
                 textBox.ForeColor = TextColor;
+                break;
+
+            case CheckedListBox checkedList:
+                checkedList.BackColor = FieldBg;
+                checkedList.ForeColor = TextColor;
                 break;
 
             case ListBox listBox:

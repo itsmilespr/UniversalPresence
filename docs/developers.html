@@ -114,6 +114,17 @@
     .grid-2, .grid-3 { grid-template-columns: 1fr; }
     nav.links { display: none; }
   }
+  .pre-wrap { position: relative; }
+  .copy-btn {
+    position: absolute; top: 10px; right: 10px;
+    border: 1px solid var(--line-strong);
+    background: rgba(255,255,255,.06);
+    color: var(--text);
+    font: inherit; font-size: .74rem; font-weight: 600;
+    padding: 4px 10px; border-radius: 8px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .copy-btn:hover { background: rgba(124,108,255,.28); }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
 </style>
 </head>
@@ -134,7 +145,7 @@
 
 <main class="wrap">
   <section class="hero">
-    <p class="eyebrow"><span class="pulse"></span> Developer guide · <span data-version>v1.6.0</span></p>
+    <p class="eyebrow"><span class="pulse"></span> Developer guide · <span data-version>v1.13.2</span></p>
     <h1>Build, extend and publish <span class="grad">Universal Presence</span></h1>
     <p class="lede">
       This guide explains the whole project: how Windows media sessions become a Discord activity,
@@ -205,7 +216,8 @@ Discord profile</pre>
               <li><code>Core/PresenceEngine.cs</code>: main loop, session selection, telemetry, game mode.</li>
               <li><code>Media/SmtcMonitor.cs</code>: SMTC events, session enumeration, artwork decision.</li>
               <li><code>Core/ActivityFactory.cs</code>: Discord activity layout and templates.</li>
-              <li><code>Tray/TrayApplicationContext.cs</code>: tray icon, status, command polling.</li>
+              <li><code>Tray/TrayApplicationContext.cs</code>: tray icon, menu, status, command polling.</li>
+              <li><code>Tray/ThemePalette.cs</code>: shared light/dark Blurple theme and tray menu renderer.</li>
             </ul>
           </div>
           <div class="card">
@@ -225,16 +237,17 @@ Discord profile</pre>
         <h2>Build from source</h2>
         <h3>Requirements</h3>
         <ul>
-          <li>Windows 10 or 11, x64.</li>
+          <li>Windows 10 or 11 (x64 or ARM64).</li>
           <li>.NET 8 SDK.</li>
-          <li>Git.</li>
+          <li>Git (and Inno Setup 6 for the installer).</li>
         </ul>
         <h3>Debug build</h3>
-        <pre>dotnet build -c Debug</pre>
+        <pre>dotnet build UniversalPresence.csproj -c Release</pre>
         <h3>Self-contained release build</h3>
-        <pre>dotnet publish UniversalPresence.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:PublishDir=publish/</pre>
-        <h3>Run tests and diagnostics</h3>
-        <pre>UniversalPresence.exe --self-test
+        <pre>dotnet publish UniversalPresence.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish</pre>
+        <h3>Run unit tests and diagnostics</h3>
+        <pre>dotnet test UniversalPresence.Tests/UniversalPresence.Tests.csproj -c Release
+UniversalPresence.exe --self-test
 UniversalPresence.exe --test --dry-run --seconds 20
 UniversalPresence.exe --list</pre>
         <div class="callout warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>SmartScreen.</strong> The published executable is not code-signed. Users must click “More info → Run anyway”. The code is open and can be built locally.</span></div>
@@ -465,7 +478,7 @@ public sealed class MyPlugin : IUniversalPresencePlugin
           <li>Commit, tag as <code>vX.Y.Z</code> and push the tag.</li>
           <li>GitHub Actions builds the Windows executable and creates the release.</li>
         </ol>
-        <p>The release workflow is defined in <code>.github/workflows/release.yml</code>. It publishes a single self-contained <code>UniversalPresence.exe</code>.</p>
+        <p>The release workflow is defined in <code>.github/workflows/release.yml</code>. It verifies the tag against <code>&lt;Version&gt;</code>, runs the xunit suite, publishes x64 + ARM64 executables and builds the Inno Setup installer.</p>
       </section>
 
       <section id="troubleshooting">
@@ -527,6 +540,39 @@ public sealed class MyPlugin : IUniversalPresencePlugin
         document.querySelectorAll('[data-version]').forEach(function (el) { el.textContent = 'v' + version; });
       })
       .catch(function () {});
+
+    document.querySelectorAll('.content pre').forEach(function (pre) {
+      var wrap = document.createElement('div');
+      wrap.className = 'pre-wrap';
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(pre);
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-btn';
+      btn.textContent = 'Copy';
+      btn.addEventListener('click', function () {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(pre.textContent).then(function () {
+          btn.textContent = 'Copied!';
+          setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
+        }).catch(function () {});
+      });
+      wrap.appendChild(btn);
+    });
+
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if ('IntersectionObserver' in window && links.length) {
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          links.forEach(function (l) {
+            l.classList.toggle('active', l.getAttribute('href') === '#' + entry.target.id);
+          });
+        });
+      }, { rootMargin: '-18% 0px -70% 0px' });
+      document.querySelectorAll('.content section[id]').forEach(function (s) { observer.observe(s); });
+    }
   })();
 </script>
 </body>

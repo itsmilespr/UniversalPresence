@@ -49,16 +49,19 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// <summary>Instante del último envío confirmado, en epoch ms (0 = todavía ninguno).</summary>
     private long _publishedAtUnixMs;
     // Ancla de la última actividad enviada: sirve para detectar que la posición real se
-    // alejó de la que Discord está dibujando y reenviar los timestamps.
-    private TimeSpan _publishedPosition;
-
-    private DateTimeOffset _publishedAnchorAt = DateTimeOffset.MinValue;
-
-    private bool _hasPublishAnchor;
+    // alejó de la que Discord está dibujando y reenviar los timestamps. Posición e instante
+    // van juntos en un solo objeto porque el publicador la escribe y el bucle la lee sin
+    // bloqueo: con campos sueltos se podía leer una posición nueva con un instante viejo y
+    // reenviar la barra por una deriva que no existía.
+    private volatile PublishAnchor? _publishAnchor;
     // Clave de la última actividad CONFIRMADA por Discord (no la encolada). Es la base de
     // la resincronización automática: si la canción que suena no coincide con esta clave y
     // no hay nada pendiente en la cola, el envío se perdió y hay que forzarlo.
     private volatile string? _publishedKey;
+
+    // Clave cuyo último envío rechazó explícitamente Discord: evita reenviar el mismo
+    // payload inválido en cada vuelta del bucle hasta que cambie algo o se fuerce resync.
+    private volatile string? _rejectedKey;
 
     private volatile string? _publishedTrackKey;
 
@@ -80,7 +83,9 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// </summary>
     private bool HasPeriodicProgressDrift(MediaSnapshot snapshot)
     {
-        if (!_hasPublishAnchor
+        var anchor = _publishAnchor;
+
+        if (anchor is null
             || _publishedAtUnixMs == 0
             || snapshot.Duration <= TimeSpan.Zero
             || !string.Equals(_publishedTrackKey, TrackKey(snapshot), StringComparison.Ordinal))
@@ -89,8 +94,8 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         }
 
         return IsProgressDesync(
-            _publishedPosition,
-            _publishedAnchorAt,
+            anchor.Position,
+            anchor.At,
             snapshot.Position,
             DateTimeOffset.UtcNow,
             snapshot.Status,
@@ -121,14 +126,17 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         return difference > threshold && difference < TimeSpan.FromMinutes(30);
     }
 
+    /// <summary>
     /// True cuando la posición real se alejó más de 2,5 s de la que Discord está dibujando
     /// a partir del último envío. Es la red de seguridad para reproductores que no emiten
     /// eventos de timeline: la barra se resincroniza sin esperar al latido.
     /// </summary>
     private bool HasProgressDrift(MediaSnapshot? snapshot)
     {
+        var anchor = _publishAnchor;
+
         if (!_options.ResyncProgressDrift
-            || !_hasPublishAnchor
+            || anchor is null
             || _publishedAtUnixMs == 0
             || snapshot is not { Status: PlaybackState.Playing }
             || snapshot.Duration <= TimeSpan.Zero
@@ -147,7 +155,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             return false;
         }
 
-        var expected = _publishedPosition + (now - _publishedAnchorAt);
+        var expected = anchor.Position + (now - anchor.At);
         var difference = (snapshot.Position - expected).Duration();
 
         if (difference > TimeSpan.FromSeconds(2.5)
@@ -166,10 +174,11 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         // invalida la actividad encolada si hay un envío en curso (al conectar): eso
         // provocaba un reenvío duplicado de la misma canción justo después de publicarla.
         _publishedKey = null;
+        _rejectedKey = null;
         _publishedTrackKey = null;
         _publishedTextKey = null;
         _publishedAtUnixMs = 0;
-        _hasPublishAnchor = false;
+        _publishAnchor = null;
         _unconfirmedKey = null;
 
         if (_discord.State != DiscordConnectionState.Connected || IsPublishIdle())
@@ -193,7 +202,8 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             return false;
         }
 
-        if (string.Equals(key, _publishedKey, StringComparison.Ordinal))
+        if (string.Equals(key, _publishedKey, StringComparison.Ordinal)
+            || string.Equals(key, _rejectedKey, StringComparison.Ordinal))
         {
             _unconfirmedKey = null;
             return false;
@@ -330,11 +340,11 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     _inflightTrackKey = request.TrackKey;
                 }
 
-                var published = false;
+                var outcome = PublishOutcome.RetryableFailure;
 
                 try
                 {
-                    published = await _discord
+                    outcome = await _discord
                         .PublishAsync(request.Activity, cancellationToken, request.Priority, supersede.Token)
                         .ConfigureAwait(false);
                 }
@@ -353,15 +363,20 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         // Se confirma bajo el mismo bloqueo que el estado de la cola: el
                         // bucle nunca ve «nada pendiente» con una clave antigua y no fuerza
                         // un reenvío duplicado.
-                        if (published)
+                        if (outcome == PublishOutcome.Accepted)
                         {
                             _publishedKey = request.Key;
+                            _rejectedKey = null;
                             _publishedTextKey = request.Activity is null ? null : request.TextKey;
+                        }
+                        else if (outcome == PublishOutcome.Rejected && !supersede.IsCancellationRequested)
+                        {
+                            _rejectedKey = request.Key;
                         }
                     }
                 }
 
-                if (published)
+                if (outcome == PublishOutcome.Accepted)
                 {
                     _publishedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -374,20 +389,27 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
                     if (request.Activity is not null)
                     {
-                        _publishedPosition = request.Position;
                         _publishedTrackKey = request.TrackKey;
                         // Los timestamps de reproducción están anclados a CapturedAt; los de
                         // pausa se desplazan al instante real del envío (ShiftTimestampsToNow),
                         // así que el ancla de deriva debe usar ese mismo instante.
-                        _publishedAnchorAt = request.Activity.FrozenTimestamps
-                            ? DateTimeOffset.UtcNow
-                            : request.CapturedAt;
-                        _hasPublishAnchor = true;
+                        _publishAnchor = new PublishAnchor(
+                            request.Position,
+                            request.Activity.FrozenTimestamps ? DateTimeOffset.UtcNow : request.CapturedAt);
                     }
                     else
                     {
-                        _hasPublishAnchor = false;
+                        _publishAnchor = null;
                         _publishedTrackKey = null;
+                    }
+                }
+                else if (outcome == PublishOutcome.Rejected && !supersede.IsCancellationRequested)
+                {
+                    // Discord rechazó este payload concreto: mantenemos _desiredKey para no
+                    // reenviar exactamente lo mismo cada 500 ms hasta que cambie la pista o portada.
+                    if (Interlocked.Exchange(ref _manualResync, 0) == 1)
+                    {
+                        ResyncFinished?.Invoke(false);
                     }
                 }
                 else if (!supersede.IsCancellationRequested)
@@ -414,6 +436,9 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             }
         }
     }
+
+    /// <summary>Posición publicada y el instante al que corresponde (se leen siempre juntos).</summary>
+    private sealed record PublishAnchor(TimeSpan Position, DateTimeOffset At);
 
     private sealed record PublishRequest(
         DiscordActivity? Activity,

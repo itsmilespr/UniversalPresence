@@ -1,3 +1,4 @@
+using UniversalPresence.Configuration;
 using UniversalPresence.Core;
 using UniversalPresence.Discord;
 using UniversalPresence.Infrastructure;
@@ -242,5 +243,22 @@ public sealed class ReleaseHardeningTests
                 // best effort
             }
         }
+    }
+
+    [Fact]
+    public void ArtworkOptionsNormalizeCleansSelfHostedUrlAndUnknownModes()
+    {
+        var artwork = new ArtworkOptions
+        {
+            UploadMode = "unknown",
+            UploadUrl = "  https://tu-worker.workers.dev/// ",
+            UploadApiKey = "  secret-token  ",
+        };
+
+        artwork.Normalize();
+
+        Assert.Equal("Catbox", artwork.UploadMode);
+        Assert.Equal("https://tu-worker.workers.dev", artwork.UploadUrl);
+        Assert.Equal("secret-token", artwork.UploadApiKey);
     }
 }

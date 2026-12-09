@@ -11,12 +11,10 @@ namespace UniversalPresence.Tray;
 /// </summary>
 public sealed class StatsForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(0, 120, 212);
-    private static readonly Color PageBg = Color.FromArgb(243, 245, 249);
-
     private readonly AppOptions _options;
     private readonly UiStrings _ui;
     private readonly ListeningHistoryService _history;
+    private ThemePalette.Palette _palette;
 
     private readonly ComboBox _rangeBox = new()
     {
@@ -58,17 +56,19 @@ public sealed class StatsForm : Form
         _history = new ListeningHistoryService(
             options.ListeningHistoryRetentionDays,
             options.ListeningHistoryMaxEntries);
+        _palette = ThemePalette.For(options.DarkMode);
 
         Text = _ui["StatsTitle"];
-        Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
-        ClientSize = new Size(760, 560);
+        Font = new Font("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
+        ClientSize = new Size(800, 600);
         MinimumSize = new Size(680, 480);
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         MaximizeBox = true;
         MinimizeBox = false;
+        DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = PageBg;
+        BackColor = _palette.PageBg;
         Icon = TrayIcons.Get(TrayVisualState.Playing);
 
         _rangeBox.Items.Add(new RangeItem(_ui["StatsAllTime"], 0));
@@ -95,12 +95,13 @@ public sealed class StatsForm : Form
 
         var topBar = new FlowLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Top,
             AutoSize = true,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
-            Padding = new Padding(14, 10, 14, 4),
-            BackColor = PageBg,
+            Padding = new Padding(18, 12, 18, 6),
+            BackColor = _palette.PageBg,
         };
         topBar.Controls.Add(new Label
         {
@@ -116,12 +117,13 @@ public sealed class StatsForm : Form
 
         var cards = new TableLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Top,
-            Height = 86,
+            Height = 92,
             ColumnCount = 4,
             RowCount = 1,
-            Padding = new Padding(14, 4, 14, 8),
-            BackColor = PageBg,
+            Padding = new Padding(18, 4, 18, 10),
+            BackColor = _palette.PageBg,
         };
         cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         for (var i = 0; i < 4; i++)
@@ -142,15 +144,23 @@ public sealed class StatsForm : Form
         _tracksList.Columns.Add(_ui["StatsTracks"], 240);
         _tracksList.Columns.Add(_ui["StatsTotalPlays"], 70);
 
-        _daysList.Columns.Add(_ui["StatsLast7Days"], 220);
+        _daysList.Columns.Add(_ui["StatsLast7Days"], 150);
         _daysList.Columns.Add(_ui["StatsTotalPlays"], 70);
+
+        // Las columnas se ajustan al ancho real de cada tarjeta para no mostrar barra horizontal.
+        foreach (var list in new[] { _artistsList, _tracksList, _daysList })
+        {
+            list.SizeChanged += (_, _) => FitColumns(list);
+            FitColumns(list);
+        }
 
         var lists = new TableLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            Padding = new Padding(14, 0, 14, 14),
-            BackColor = PageBg,
+            Padding = new Padding(18, 4, 18, 18),
+            BackColor = _palette.PageBg,
         };
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33f));
         lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 67f));
@@ -160,10 +170,11 @@ public sealed class StatsForm : Form
         var daysCard = MakeListCard(_ui["StatsLast7Days"], _daysList);
         var topCard = new TableLayoutPanel
         {
+            Tag = "chrome",
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
-            BackColor = PageBg,
+            BackColor = _palette.PageBg,
             Margin = new Padding(10, 0, 0, 0),
         };
         topCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
@@ -185,42 +196,55 @@ public sealed class StatsForm : Form
         {
             Name = "HeaderPanel",
             Dock = DockStyle.Top,
-            Height = 62,
-            BackColor = Accent,
-            Padding = new Padding(20, 14, 20, 12),
+            Height = 76,
+            BackColor = _palette.Accent,
+            Padding = new Padding(22, 14, 22, 12),
         };
+        header.Paint += (_, e) => ThemePalette.PaintHeader(e.Graphics, header.ClientRectangle, _palette.Accent);
         header.Controls.Add(new Label
         {
             Text = _ui["StatsTitle"],
-            Font = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Point),
+            Font = new Font("Segoe UI Semibold", 14.5f, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = Color.White,
             AutoSize = true,
-            Location = new Point(20, 14),
+            Location = new Point(22, 14),
             BackColor = Color.Transparent,
         });
         header.Controls.Add(new Label
         {
             Text = _ui["StatsSubtitle"],
             Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point),
-            ForeColor = Color.FromArgb(220, 235, 255),
+            ForeColor = Color.FromArgb(226, 230, 255),
             AutoSize = true,
-            Location = new Point(22, 40),
+            Location = new Point(24, 43),
             BackColor = Color.Transparent,
         });
 
         var weeklyPanel = new Panel
         {
             Name = "WeeklyPanel",
+            Tag = "card",
             Dock = DockStyle.Top,
-            Height = 40,
-            Padding = new Padding(20, 6, 20, 6),
-            BackColor = Color.White,
+            Height = 42,
+            Padding = new Padding(16, 8, 16, 8),
+            BackColor = _palette.PageBg,
         };
+        weeklyPanel.Paint += (_, e) => ThemePalette.PaintCard(e.Graphics, weeklyPanel.ClientSize, _palette.CardBg, _palette.BorderColor, 10f);
+        weeklyPanel.SizeChanged += (_, _) => weeklyPanel.Invalidate();
         weeklyPanel.Controls.Add(_weeklyValue);
-        RoundCorners(weeklyPanel, 10);
+
+        var weeklyHost = new Panel
+        {
+            Tag = "chrome",
+            Dock = DockStyle.Top,
+            Height = 48,
+            Padding = new Padding(18, 0, 18, 6),
+            BackColor = _palette.PageBg,
+        };
+        weeklyHost.Controls.Add(weeklyPanel);
 
         Controls.Add(lists);
-        Controls.Add(weeklyPanel);
+        Controls.Add(weeklyHost);
         Controls.Add(cards);
         Controls.Add(topBar);
         Controls.Add(header);
@@ -240,6 +264,32 @@ public sealed class StatsForm : Form
         Margin = new Padding(0, 0, 0, 2),
         AccessibleName = name,
     };
+
+    private static void FitColumns(ListView list)
+    {
+        var width = list.ClientSize.Width;
+        if (width <= 0 || list.Columns.Count == 0)
+        {
+            return;
+        }
+
+        const int numberWidth = 34;
+        const int countWidth = 58;
+        const int slack = 4;
+
+        if (list.Columns.Count >= 3)
+        {
+            list.Columns[0].Width = numberWidth;
+            list.Columns[2].Width = countWidth;
+            list.Columns[1].Width = Math.Max(90, width - numberWidth - countWidth - slack);
+        }
+        else
+        {
+            var last = list.Columns.Count - 1;
+            list.Columns[last].Width = countWidth;
+            list.Columns[0].Width = Math.Max(90, width - countWidth - slack);
+        }
+    }
 
     private static ListView MakeList(string name) => new()
     {
@@ -264,15 +314,18 @@ public sealed class StatsForm : Form
         Margin = new Padding(8, 2, 0, 4),
     };
 
-    private static Panel MakeCard(string caption, Label value)
+    private Panel MakeCard(string caption, Label value)
     {
         var card = new Panel
         {
+            Tag = "card",
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = _palette.PageBg,
             Margin = new Padding(0, 0, 8, 0),
-            Padding = new Padding(12, 8, 12, 8),
+            Padding = new Padding(14, 10, 14, 10),
         };
+        card.Paint += (_, e) => ThemePalette.PaintCard(e.Graphics, card.ClientSize, _palette.CardBg, _palette.BorderColor, 12f);
+        card.SizeChanged += (_, _) => card.Invalidate();
 
         var captionLabel = new Label
         {
@@ -280,32 +333,46 @@ public sealed class StatsForm : Form
             Dock = DockStyle.Top,
             AutoSize = true,
             Height = 18,
-            ForeColor = Color.FromArgb(110, 110, 110),
+            ForeColor = _palette.MutedColor,
+            BackColor = Color.Transparent,
             Tag = "muted",
         };
 
         value.Dock = DockStyle.Fill;
+        value.BackColor = Color.Transparent;
 
         card.Controls.Add(value);
         card.Controls.Add(captionLabel);
-        RoundCorners(card, 10);
         return card;
     }
 
-    private static GroupBox MakeListCard(string title, ListView list)
+    private Panel MakeListCard(string title, ListView list)
     {
-        var group = new GroupBox
+        var card = new Panel
+        {
+            Tag = "card",
+            Dock = DockStyle.Fill,
+            BackColor = _palette.PageBg,
+            Padding = new Padding(14, 12, 14, 12),
+            Margin = new Padding(0, 0, 8, 0),
+        };
+        card.Paint += (_, e) => ThemePalette.PaintCard(e.Graphics, card.ClientSize, _palette.CardBg, _palette.BorderColor, 12f);
+        card.SizeChanged += (_, _) => card.Invalidate();
+
+        var heading = new Label
         {
             Text = title,
-            Dock = DockStyle.Fill,
-            BackColor = Color.White,
-            Padding = new Padding(10),
-            Margin = new Padding(0, 0, 8, 0),
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point),
+            Dock = DockStyle.Top,
+            AutoSize = false,
+            Height = 24,
+            Font = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point),
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 0, 0, 4),
         };
-        group.Controls.Add(list);
-        RoundCorners(group, 10);
-        return group;
+
+        card.Controls.Add(list);
+        card.Controls.Add(heading);
+        return card;
     }
 
     private int SelectedDays =>
@@ -355,6 +422,9 @@ public sealed class StatsForm : Form
 
     private static void Fill(ListView list, IEnumerable<(string Name, int Count)> rows)
     {
+        // La lista de días no tiene columna «#»: el nombre va en la primera columna.
+        var numbered = list.Columns.Count >= 3;
+
         list.BeginUpdate();
         try
         {
@@ -362,8 +432,12 @@ public sealed class StatsForm : Form
             var index = 1;
             foreach (var (name, count) in rows)
             {
-                var item = new ListViewItem(index.ToString());
-                item.SubItems.Add(name);
+                var item = new ListViewItem(numbered ? index.ToString() : name);
+                if (numbered)
+                {
+                    item.SubItems.Add(name);
+                }
+
                 item.SubItems.Add(count.ToString("N0"));
                 list.Items.Add(item);
                 index++;
@@ -417,95 +491,66 @@ public sealed class StatsForm : Form
         }
     }
 
-    private static void RoundCorners(Control control, int radius)
-    {
-        if (radius <= 0) return;
-        Action update = () =>
-        {
-            if (control.Width <= 0 || control.Height <= 0) return;
-            int d = radius * 2;
-            if (d > control.Width) d = control.Width;
-            if (d > control.Height) d = control.Height;
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
-            path.AddArc(0, 0, d, d, 180, 90);
-            path.AddArc(control.Width - d, 0, d, d, 270, 90);
-            path.AddArc(control.Width - d, control.Height - d, d, d, 0, 90);
-            path.AddArc(0, control.Height - d, d, d, 90, 90);
-            path.CloseFigure();
-            control.Region = new Region(path);
-        };
-        update();
-        control.Resize += (_, _) => update();
-    }
-
     private void ApplyTheme()
     {
-        if (SystemInformation.HighContrast)
-        {
-            BackColor = SystemColors.Window;
-            ForeColor = SystemColors.WindowText;
-            return;
-        }
+        _palette = ThemePalette.For(_options.DarkMode);
 
-        var dark = _options.DarkMode;
-        var pageBg = dark ? Color.FromArgb(32, 33, 36) : PageBg;
-        var cardBg = dark ? Color.FromArgb(41, 42, 45) : Color.White;
-        var foreground = dark ? Color.FromArgb(232, 234, 237) : Color.Black;
-
-        BackColor = pageBg;
-        ForeColor = foreground;
+        BackColor = _palette.PageBg;
+        ForeColor = _palette.TextColor;
 
         foreach (Control control in Controls)
         {
-            ThemeControl(control, pageBg, cardBg, foreground, dark);
+            ThemeControl(control, _palette);
         }
     }
 
-    private static void ThemeControl(Control control, Color pageBg, Color cardBg, Color foreground, bool dark)
+    private static void ThemeControl(Control control, ThemePalette.Palette palette)
     {
         switch (control)
         {
             case Panel p when p.Name == "HeaderPanel":
-                p.BackColor = dark ? Color.FromArgb(138, 180, 248) : Accent;
+                p.BackColor = palette.Accent;
                 p.ForeColor = Color.White;
                 foreach (Control child in p.Controls)
                 {
                     if (child is Label lbl) lbl.ForeColor = Color.White;
                 }
+                return;
+            case Panel p when (p.Tag as string) == "card":
+                p.BackColor = palette.PageBg;
+                p.ForeColor = palette.TextColor;
+                p.Invalidate();
                 break;
-            case GroupBox or Panel or TableLayoutPanel or FlowLayoutPanel:
-                control.BackColor = cardBg;
-                control.ForeColor = foreground;
+            case Panel or TableLayoutPanel or FlowLayoutPanel:
+                control.BackColor = palette.PageBg;
+                control.ForeColor = palette.TextColor;
                 break;
             case ListView list:
-                list.BackColor = dark ? Color.FromArgb(45, 46, 50) : Color.White;
-                list.ForeColor = foreground;
+                list.BackColor = palette.CardBg;
+                list.ForeColor = palette.TextColor;
                 break;
             case ComboBox or TextBox or NumericUpDown:
-                control.BackColor = dark ? Color.FromArgb(55, 57, 61) : Color.White;
-                control.ForeColor = foreground;
+                control.BackColor = palette.FieldBg;
+                control.ForeColor = palette.TextColor;
                 break;
             case Button button:
-                button.BackColor = dark ? Color.FromArgb(55, 57, 61) : SystemColors.Control;
-                button.ForeColor = foreground;
-                button.FlatStyle = FlatStyle.Flat;
+                ThemePalette.StyleButton(button, palette);
                 break;
             case Label label:
                 label.BackColor = Color.Transparent;
-                if (!Equals(label.Tag, "muted"))
-                {
-                    label.ForeColor = foreground;
-                }
+                label.ForeColor = Equals(label.Tag, "muted")
+                    ? palette.MutedColor
+                    : palette.TextColor;
                 break;
             default:
-                control.BackColor = pageBg;
-                control.ForeColor = foreground;
+                control.BackColor = palette.PageBg;
+                control.ForeColor = palette.TextColor;
                 break;
         }
 
         foreach (Control child in control.Controls)
         {
-            ThemeControl(child, pageBg, cardBg, foreground, dark);
+            ThemeControl(child, palette);
         }
     }
 

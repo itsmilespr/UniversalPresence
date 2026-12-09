@@ -14,7 +14,11 @@ public sealed class FirstRunForm : Form
     private readonly bool _discordRunning;
     private UiStrings _strings;
 
+    private ThemePalette.Palette _palette;
+
+    private readonly Panel _header = new() { Dock = DockStyle.Top, Height = 76 };
     private readonly Label _title = new();
+    private readonly Label _headerSub = new();
     private readonly Label _intro = new();
     private readonly Label _languageLabel = new();
     private readonly Label _optionsLabel = new();
@@ -22,6 +26,8 @@ public sealed class FirstRunForm : Form
     private readonly Label _privacyLabel = new();
     private readonly Label _discordLabel = new();
     private readonly CheckBox _openSettings = new();
+    private readonly Panel _card = new();
+    private readonly Panel _footer = new();
 
     private readonly ComboBox _language = new()
     {
@@ -41,16 +47,19 @@ public sealed class FirstRunForm : Form
         _options = options;
         _discordRunning = discordRunning;
         _strings = UiStrings.For(options.Language);
+        _palette = ThemePalette.For(options.DarkMode);
 
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        Font = new Font("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 588);
+        ClientSize = new Size(560, 640);
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = true;
-        BackColor = Color.FromArgb(243, 245, 249);
+        DoubleBuffered = true;
+        BackColor = _palette.PageBg;
+        ForeColor = _palette.TextColor;
         Icon = TrayIcons.Get(TrayVisualState.Playing);
 
         foreach (var (code, name) in LanguageCatalog())
@@ -82,74 +91,119 @@ public sealed class FirstRunForm : Form
         _openSettings.AutoSize = true;
 
         _startButton.DialogResult = DialogResult.OK;
-        _startButton.MinimumSize = new Size(140, 36);
-        _startButton.BackColor = Color.FromArgb(0, 120, 212);
-        _startButton.ForeColor = Color.White;
-        _startButton.FlatStyle = FlatStyle.Flat;
-        _startButton.FlatAppearance.BorderSize = 0;
-        _startButton.Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+        _startButton.MinimumSize = new Size(148, 38);
+        _startButton.Font = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        ThemePalette.StyleButton(_startButton, _palette, primary: true);
 
-        var body = new FlowLayoutPanel
+        _header.BackColor = _palette.Accent;
+        _header.Paint += (_, e) => ThemePalette.PaintHeader(e.Graphics, _header.ClientRectangle, _palette.Accent);
+
+        _title.Font = new Font("Segoe UI Semibold", 14.5f, FontStyle.Regular, GraphicsUnit.Point);
+        _title.ForeColor = Color.White;
+        _title.BackColor = Color.Transparent;
+        _title.AutoSize = true;
+        _title.Location = new Point(24, 15);
+
+        _headerSub.Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
+        _headerSub.ForeColor = Color.FromArgb(226, 230, 255);
+        _headerSub.BackColor = Color.Transparent;
+        _headerSub.AutoSize = true;
+        _headerSub.Location = new Point(26, 44);
+        _header.Controls.Add(_title);
+        _header.Controls.Add(_headerSub);
+
+        var body = new Panel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
             AutoScroll = true,
-            Padding = new Padding(22, 18, 22, 18),
-            BackColor = Color.White,
+            Padding = new Padding(20, 16, 20, 14),
+            BackColor = _palette.PageBg,
         };
 
-        _title.Font = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Point);
-        _title.AutoSize = true;
-        _title.Margin = new Padding(0, 0, 0, 8);
+        _card.Dock = DockStyle.Top;
+        _card.AutoSize = true;
+        _card.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _card.Padding = new Padding(20, 18, 20, 18);
+        _card.BackColor = _palette.PageBg;
+        _card.Paint += (_, e) => ThemePalette.PaintCard(e.Graphics, _card.ClientSize, _palette.CardBg, _palette.BorderColor);
+
+        var stack = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = _palette.CardBg,
+        };
 
         foreach (var label in new[] { _intro, _coversLabel, _privacyLabel })
         {
             label.AutoSize = true;
-            label.MaximumSize = new Size(456, 0);
+            label.MaximumSize = new Size(470, 0);
             label.Margin = new Padding(0, 0, 0, 10);
+            label.BackColor = Color.Transparent;
         }
 
-        _privacyLabel.ForeColor = Color.FromArgb(100, 100, 100);
+        _intro.ForeColor = _palette.TextColor;
+        _coversLabel.ForeColor = _palette.TextColor;
+        _privacyLabel.ForeColor = _palette.MutedColor;
 
         _languageLabel.AutoSize = true;
-        _languageLabel.Margin = new Padding(0, 6, 0, 4);
+        _languageLabel.ForeColor = _palette.TextColor;
+        _languageLabel.BackColor = Color.Transparent;
+        _languageLabel.Margin = new Padding(0, 4, 0, 4);
+
+        _language.BackColor = _palette.FieldBg;
+        _language.ForeColor = _palette.TextColor;
         _language.Margin = new Padding(0, 0, 0, 12);
 
-        _optionsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
+        _optionsLabel.Font = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        _optionsLabel.ForeColor = _palette.TextColor;
+        _optionsLabel.BackColor = Color.Transparent;
         _optionsLabel.AutoSize = true;
         _optionsLabel.Margin = new Padding(0, 4, 0, 6);
 
-        _discordLabel.AutoSize = true;
-        _discordLabel.MaximumSize = new Size(456, 0);
-        _discordLabel.Margin = new Padding(0, 4, 0, 12);
-
-        body.Controls.Add(_title);
-        body.Controls.Add(_intro);
-        body.Controls.Add(_languageLabel);
-        body.Controls.Add(_language);
-        body.Controls.Add(_optionsLabel);
-        body.Controls.Add(_autostart);
-        body.Controls.Add(_toasts);
-        body.Controls.Add(_history);
-        body.Controls.Add(_overlay);
-        body.Controls.Add(_discordLabel);
-        body.Controls.Add(_coversLabel);
-        body.Controls.Add(_privacyLabel);
-        body.Controls.Add(_openSettings);
-
-        var footer = new FlowLayoutPanel
+        foreach (var check in new[] { _autostart, _toasts, _history, _overlay, _openSettings })
         {
-            Dock = DockStyle.Bottom,
-            FlowDirection = FlowDirection.RightToLeft,
-            AutoSize = true,
-            Padding = new Padding(22, 10, 22, 14),
-            BackColor = Color.FromArgb(243, 245, 249),
-        };
-        footer.Controls.Add(_startButton);
+            check.ForeColor = _palette.TextColor;
+            check.BackColor = Color.Transparent;
+            check.Margin = new Padding(0, 2, 0, 4);
+        }
+
+        _discordLabel.AutoSize = true;
+        _discordLabel.MaximumSize = new Size(470, 0);
+        _discordLabel.BackColor = Color.Transparent;
+        _discordLabel.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        _discordLabel.Margin = new Padding(0, 6, 0, 12);
+
+        stack.Controls.Add(_intro);
+        stack.Controls.Add(_languageLabel);
+        stack.Controls.Add(_language);
+        stack.Controls.Add(_optionsLabel);
+        stack.Controls.Add(_autostart);
+        stack.Controls.Add(_toasts);
+        stack.Controls.Add(_history);
+        stack.Controls.Add(_overlay);
+        stack.Controls.Add(_discordLabel);
+        stack.Controls.Add(_coversLabel);
+        stack.Controls.Add(_privacyLabel);
+        stack.Controls.Add(_openSettings);
+
+        _card.Controls.Add(stack);
+        body.Controls.Add(_card);
+
+        _footer.Dock = DockStyle.Bottom;
+        _footer.Height = 62;
+        _footer.Padding = new Padding(22, 12, 22, 12);
+        _footer.BackColor = _palette.PageBg;
+        _footer.Paint += (_, e) => ThemePalette.PaintDivider(e.Graphics, _footer.ClientSize.Width, _palette.BorderColor);
+
+        _startButton.Dock = DockStyle.Right;
+        _footer.Controls.Add(_startButton);
 
         Controls.Add(body);
-        Controls.Add(footer);
+        Controls.Add(_footer);
+        Controls.Add(_header);
 
         AcceptButton = _startButton;
 
@@ -163,6 +217,7 @@ public sealed class FirstRunForm : Form
     {
         Text = _strings["WizardTitle"];
         _title.Text = _strings["WizardTitle"];
+        _headerSub.Text = $"Universal Presence · v{typeof(FirstRunForm).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"}";
         _intro.Text = _strings["WizardIntro"];
         _languageLabel.Text = _strings["WizardLanguage"] + ":";
         _optionsLabel.Text = _strings["WizardOptions"] + ":";
@@ -178,17 +233,17 @@ public sealed class FirstRunForm : Form
         if (_options.DiscordClientId.Length == 0)
         {
             _discordLabel.Text = _strings["WizardDiscordDisabled"];
-            _discordLabel.ForeColor = Color.FromArgb(180, 90, 0);
+            _discordLabel.ForeColor = _palette.WarningColor;
         }
         else if (_discordRunning)
         {
             _discordLabel.Text = _strings["WizardDiscordOk"];
-            _discordLabel.ForeColor = Color.FromArgb(30, 130, 60);
+            _discordLabel.ForeColor = _palette.SuccessColor;
         }
         else
         {
             _discordLabel.Text = _strings["WizardDiscordMissing"];
-            _discordLabel.ForeColor = Color.FromArgb(150, 110, 0);
+            _discordLabel.ForeColor = _palette.WarningColor;
         }
     }
 
