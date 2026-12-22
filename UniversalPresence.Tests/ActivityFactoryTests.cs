@@ -132,6 +132,54 @@ public class ActivityFactoryTests
     }
 
     [Fact]
+    public void PlayCountOneDoesNotShowACounter()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+
+        var activity = factory.Create(Track() with { PlayCount = 1 });
+
+        Assert.Equal("Various Artists", activity?.State);
+        Assert.DoesNotContain("×", activity?.State ?? "");
+    }
+
+    [Fact]
+    public void PlayCountTwoAppendsTimesTwoToState()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+
+        var activity = factory.Create(Track() with { PlayCount = 2 });
+
+        Assert.Equal("Song", activity?.Details);
+        Assert.Equal("Various Artists · ×2", activity?.State);
+        Assert.Equal("TestPlayer", activity?.Assets?.SmallText);
+        Assert.Equal("Various Artists", activity?.Assets?.LargeText);
+    }
+
+    [Fact]
+    public void PlayCountThreeAppendsTimesThreeWithoutChangingOtherFields()
+    {
+        var factory = new ActivityFactory(new AppOptions { Language = "en" });
+        var capturedAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var track = Track() with { CapturedAt = capturedAt };
+
+        var plain = factory.Create(track);
+        var repeated = factory.Create(track with { PlayCount = 3 });
+
+        Assert.Contains("×3", repeated?.State);
+        Assert.Equal("Various Artists · ×3", repeated?.State);
+        Assert.Equal(plain?.Name, repeated?.Name);
+        Assert.Equal(plain?.Type, repeated?.Type);
+        Assert.Equal(plain?.Details, repeated?.Details);
+        Assert.Equal(plain?.StatusDisplayType, repeated?.StatusDisplayType);
+        Assert.Equal(plain?.Assets?.LargeText, repeated?.Assets?.LargeText);
+        Assert.Equal(plain?.Assets?.SmallText, repeated?.Assets?.SmallText);
+        Assert.Equal(plain?.Assets?.LargeImage, repeated?.Assets?.LargeImage);
+        Assert.Equal(plain?.Assets?.SmallImage, repeated?.Assets?.SmallImage);
+        Assert.Equal(plain?.Timestamps?.Start, repeated?.Timestamps?.Start);
+        Assert.Equal(plain?.Timestamps?.End, repeated?.Timestamps?.End);
+    }
+
+    [Fact]
     public void BrowserIconSourceFallsBackToWebsite()
     {
         var options = new AppOptions { BrowserIconSource = "  nope  " };

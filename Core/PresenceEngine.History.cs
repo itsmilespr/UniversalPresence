@@ -1,5 +1,4 @@
 using UniversalPresence.Configuration;
-using UniversalPresence.Discord;
 using UniversalPresence.Infrastructure;
 using UniversalPresence.Media;
 
@@ -12,8 +11,14 @@ namespace UniversalPresence.Core;
 public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 {
     // Última pista registrada en el historial / Last.fm: pausar o reanudar la misma
-    // canción no debe contarla como otra reproducción.
-    private string? _lastLoggedKey;
+    // canción no debe contarla como otra reproducción. Se guarda la instantánea (no una
+    // clave exacta) para tolerar cambios pequeños de duración o metadatos que se completan.
+    private MediaSnapshot? _lastLoggedSnapshot;
+
+    // Sesión que sonó sin título ni artista: si los metadatos llegan después, la escucha se
+    // recupera en lugar de perderse.
+    private string _pendingMetadataSessionAumid = "";
+    private DateTimeOffset _pendingMetadataSessionAt = DateTimeOffset.MinValue;
 
     // Datos de la pista anterior, para scrobblearla cuando empieza la siguiente.
     private string _prevScrobbleTitle = "";
@@ -32,42 +37,71 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// Registra en el historial la pista que acaba de empezar, cierra el scrobble de la
-    /// anterior en Last.fm y actualiza «escuchando ahora». Se llama en cada vuelta del bucle;
-    /// la clave evita que pausar y reanudar la misma canción cuente dos veces.
+    /// anterior en Last.fm y actualiza «escuchando ahora». Se llama en cada vuelta del bucle.
+    /// El historial local no depende de que Discord genere o publique una actividad.
     /// </summary>
-    private void RecordListening(MediaSnapshot? snapshot, DiscordActivity? activity)
+    internal void RecordListening(MediaSnapshot? snapshot)
     {
         AccumulateListened(snapshot);
 
+        if (snapshot is null)
+        {
+            _pendingMetadataSessionAumid = "";
+            _pendingMetadataSessionAt = DateTimeOffset.MinValue;
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+
+        if (!HasTrackIdentity(snapshot))
+        {
+            // Una lectura sin título ni artista no se registra: no se puede identificar la
+            // canción y solo generaría una entrada vacía (y un duplicado al completarse los
+            // metadatos). Si estaba sonando, se recuerda la sesión para recuperarla.
+            if (snapshot.Status == PlaybackState.Playing)
+            {
+                _pendingMetadataSessionAumid = snapshot.AppUserModelId;
+                _pendingMetadataSessionAt = now;
+            }
+            else if (!string.Equals(_pendingMetadataSessionAumid, snapshot.AppUserModelId, StringComparison.OrdinalIgnoreCase))
+            {
+                _pendingMetadataSessionAumid = "";
+                _pendingMetadataSessionAt = DateTimeOffset.MinValue;
+            }
+
+            return;
+        }
+
+        var recoveringMetadata = _pendingMetadataSessionAumid.Length > 0
+            && string.Equals(_pendingMetadataSessionAumid, snapshot.AppUserModelId, StringComparison.OrdinalIgnoreCase)
+            && now - _pendingMetadataSessionAt <= TimeSpan.FromSeconds(30);
+
+        _pendingMetadataSessionAumid = "";
+        _pendingMetadataSessionAt = DateTimeOffset.MinValue;
+
+        // Se registra cuando está sonando; también cuando los metadatos se completan en una
+        // pausa/parada inmediata de una sesión que ya había sonado sin datos.
+        var eligible = snapshot.Status == PlaybackState.Playing
+            || (recoveringMetadata && snapshot.Status is PlaybackState.Paused or PlaybackState.Stopped);
+
         // Se compara por identidad de pista (sin el estado): pausar o reanudar la misma
         // canción no cuenta como otra reproducción ni la vuelve a scrobblear en Last.fm.
-        var historyKey = snapshot is null
-            ? ""
-            : $"{TrackKey(snapshot)}|{snapshot.PlayCount}";
-
-        // «Guardar historial» y Last.fm son ajustes independientes: apagar el archivo
-        // local (history.jsonl) no debe dejar de scrobblear ni de actualizar «escuchando
-        // ahora». La clave común evita contar dos veces la misma pista en ambos sitios.
-        if (snapshot is not { Status: PlaybackState.Playing }
-            || activity is null
-            || string.Equals(historyKey, _lastLoggedKey, StringComparison.Ordinal))
+        if (!eligible || IsSameLoggedPlay(snapshot))
         {
             return;
         }
 
         if (_options.ListeningHistory)
         {
-            try
-            {
-                _history.Record(
-                    snapshot.Title,
-                    snapshot.Artist,
-                    snapshot.Album,
-                    snapshot.PlayerName,
-                    DateTimeOffset.UtcNow,
-                    (long)snapshot.Duration.TotalMilliseconds);
-            }
-            catch { }
+            // El servicio captura y registra sus propios errores (con límite de frecuencia)
+            // para que un disco lleno o un archivo bloqueado no detengan la música.
+            _history.Record(
+                snapshot.Title,
+                snapshot.Artist,
+                snapshot.Album,
+                snapshot.PlayerName,
+                now,
+                (long)snapshot.Duration.TotalMilliseconds);
         }
 
         // Scrobble de la pista anterior, ya con el tiempo que sonó de verdad: la regla de
@@ -106,11 +140,23 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _prevScrobbleTitle = snapshot.Title;
         _prevScrobbleArtist = snapshot.Artist;
         _prevScrobbleAlbum = snapshot.Album;
-        _prevScrobbleAt = DateTimeOffset.UtcNow;
+        _prevScrobbleAt = now;
         _prevScrobbleDuration = snapshot.Duration;
         _prevScrobbleListened = TimeSpan.Zero;
         _lastListenedTickAt = _prevScrobbleAt;
-        _lastLoggedKey = historyKey;
+        _lastLoggedSnapshot = snapshot;
+    }
+
+    /// <summary>
+    /// True cuando la instantánea es la misma escucha ya registrada (misma pista y mismo
+    /// contador de repeticiones). La comparación tolera cambios pequeños de duración y
+    /// metadatos que se completan después.
+    /// </summary>
+    private bool IsSameLoggedPlay(MediaSnapshot snapshot)
+    {
+        return _lastLoggedSnapshot is not null
+            && _lastLoggedSnapshot.PlayCount == snapshot.PlayCount
+            && SameTrackForCounting(_lastLoggedSnapshot, snapshot);
     }
 
     /// <summary>

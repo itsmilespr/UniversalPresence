@@ -9,27 +9,42 @@ namespace UniversalPresence.Infrastructure;
 /// </summary>
 public sealed class ListeningHistoryService
 {
+    private static readonly TimeSpan FailureLogInterval = TimeSpan.FromMinutes(5);
+
     private readonly string _path;
     private readonly object _gate = new();
     private readonly int _retentionDays;
     private readonly int _maxEntries;
+    private readonly Log? _log;
+    private DateTimeOffset _lastFailureLogAt = DateTimeOffset.MinValue;
+    private int _suppressedFailures;
 
     // El recorte es O(n) sobre todo el archivo, así que se lleva la cuenta de las líneas
     // en memoria y solo se recorta cuando de verdad hace falta.
     private int _lineCount = -1;
     private DateOnly _lastTrimDay = DateOnly.MinValue;
 
-    public ListeningHistoryService(int retentionDays = 90, int maxEntries = 5000, string? path = null)
+    public ListeningHistoryService(
+        int retentionDays = 90,
+        int maxEntries = 5000,
+        string? path = null,
+        Log? log = null)
     {
         _path = string.IsNullOrWhiteSpace(path)
             ? System.IO.Path.Combine(AppOptions.LocalDataDirectory, "history.jsonl")
             : path;
         _retentionDays = retentionDays < 0 ? 0 : retentionDays;
         _maxEntries = maxEntries < 0 ? 0 : maxEntries;
+        _log = log;
         try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_path)!); } catch { }
     }
 
-    public void Record(
+    /// <summary>
+    /// Añade una escucha al historial. Devuelve false si la escritura falló; nunca lanza,
+    /// para no interrumpir la música ni Discord. El fallo queda en el registro (con un
+    /// límite de frecuencia para no llenar el log si el disco sigue sin estar disponible).
+    /// </summary>
+    public bool Record(
         string title,
         string artist,
         string album,
@@ -59,11 +74,43 @@ public sealed class ListeningHistoryService
                 File.AppendAllText(_path, line + Environment.NewLine);
                 _lineCount++;
             }
+
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            // Historial nunca debe tumbar la app.
+            ReportWriteFailure(ex);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Registra el fallo de escritura sin datos sensibles (sin rutas ni nombres de usuario)
+    /// y como mucho una vez cada <see cref="FailureLogInterval"/>.
+    /// </summary>
+    private void ReportWriteFailure(Exception ex)
+    {
+        if (_log is null)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (_lastFailureLogAt != DateTimeOffset.MinValue
+            && now - _lastFailureLogAt < FailureLogInterval)
+        {
+            _suppressedFailures++;
+            return;
+        }
+
+        var suppressed = _suppressedFailures;
+        _suppressedFailures = 0;
+        _lastFailureLogAt = now;
+        var suffix = suppressed > 0
+            ? $" ({suppressed} fallo(s) similar(es) omitido(s))"
+            : "";
+        _log.Warn(
+            $"No se pudo guardar una escucha en el historial ({ex.GetType().Name}, 0x{ex.HResult:X8}){suffix}.");
     }
 
     /// <summary>

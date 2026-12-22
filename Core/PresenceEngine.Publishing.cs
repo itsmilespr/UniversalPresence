@@ -1,4 +1,5 @@
 using UniversalPresence.Configuration;
+using UniversalPresence.Diagnostics;
 using UniversalPresence.Discord;
 using UniversalPresence.Infrastructure;
 using UniversalPresence.Media;
@@ -243,7 +244,10 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
     /// Encola la última actividad a publicar. Solo hay un hueco: lo que llegue después
     /// sustituye a lo anterior, porque en Discord solo se ve el estado final.
     /// </summary>
-    private void RequestPublish(
+    /// <summary>Referencia de la última petición registrada esperando la ventana de asentamiento.</summary>
+    private PublishRequest? _diagSettleRequest;
+
+    internal void RequestPublish(
         DiscordActivity? activity,
         string key,
         PublishPriority priority,
@@ -260,9 +264,13 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
         CancellationTokenSource? inflight;
         string? inflightTrackKey;
+        bool hadPending;
+        string? previousDesired;
 
         lock (_publishGate)
         {
+            hadPending = _pendingPublish is not null;
+            previousDesired = _desiredKey;
             _pendingPublish = new PublishRequest(
                 activity, key, priority, DateTimeOffset.UtcNow, position, capturedAt, trackKey, textKey, settle);
             inflight = _inflightPublish;
@@ -292,10 +300,17 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             }
         }
 
+        PlayCountDiag.Log(_log, _playCountDiag,
+            $"publish.requested priority={priority} hasActivity={activity is not null} " +
+            $"counterInState={activity?.State?.Contains('×') == true} " +
+            $"desiredChanged={!string.Equals(previousDesired, key, StringComparison.Ordinal)} " +
+            $"replacedPending={hadPending} cancelsInflight={differentTrack} " +
+            $"settleMs={(int)(settle > TimeSpan.Zero ? settle : PublishSettleWindow).TotalMilliseconds}");
+
         _publishSignal.Set();
     }
 
-    private async Task PublishLoopAsync(CancellationToken cancellationToken)
+    internal async Task PublishLoopAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -329,6 +344,15 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                             Task.Delay(remaining, cancellationToken),
                             _publishSignal.WaitAsync(remaining, cancellationToken))
                         .ConfigureAwait(false);
+                    if (!ReferenceEquals(_diagSettleRequest, request))
+                    {
+                        _diagSettleRequest = request;
+                        PlayCountDiag.Log(_log, _playCountDiag,
+                            $"publish.pending reason=settle priority={request.Priority} " +
+                            $"counterInState={request.Activity?.State?.Contains('×') == true} " +
+                            $"remainingMs={(int)Math.Ceiling(remaining.TotalMilliseconds)}");
+                    }
+
                     continue;
                 }
 
@@ -342,11 +366,20 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
                 var outcome = PublishOutcome.RetryableFailure;
 
+                PlayCountDiag.Log(_log, _playCountDiag,
+                    $"publish.attempt priority={request.Priority} " +
+                    $"hasActivity={request.Activity is not null} " +
+                    $"counterInState={request.Activity?.State?.Contains('×') == true}");
+
                 try
                 {
-                    outcome = await _discord
-                        .PublishAsync(request.Activity, cancellationToken, request.Priority, supersede.Token)
-                        .ConfigureAwait(false);
+                    outcome = _publishOverride is not null
+                        ? await _publishOverride(
+                                request.Activity, cancellationToken, request.Priority, supersede.Token)
+                            .ConfigureAwait(false)
+                        : await _discord
+                            .PublishAsync(request.Activity, cancellationToken, request.Priority, supersede.Token)
+                            .ConfigureAwait(false);
                 }
                 finally
                 {
@@ -375,6 +408,12 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         }
                     }
                 }
+
+                PlayCountDiag.Log(_log, _playCountDiag,
+                    $"publish.result outcome={outcome} " +
+                    $"status={DescribeOutcome(outcome, supersede.IsCancellationRequested)} " +
+                    $"counterInState={request.Activity?.State?.Contains('×') == true} " +
+                    $"superseded={supersede.IsCancellationRequested}");
 
                 if (outcome == PublishOutcome.Accepted)
                 {
@@ -436,6 +475,15 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
             }
         }
     }
+
+    /// <summary>Etiqueta del resultado real devuelto por el servicio de Discord.</summary>
+    private static string DescribeOutcome(PublishOutcome outcome, bool superseded) => outcome switch
+    {
+        PublishOutcome.Accepted => "accepted-by-service",
+        PublishOutcome.Rejected => "rejected-by-service",
+        _ when superseded => "discarded-superseded",
+        _ => "failed-retryable",
+    };
 
     /// <summary>Posición publicada y el instante al que corresponde (se leen siempre juntos).</summary>
     private sealed record PublishAnchor(TimeSpan Position, DateTimeOffset At);

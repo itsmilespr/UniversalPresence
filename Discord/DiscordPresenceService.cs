@@ -1,4 +1,5 @@
 using UniversalPresence.Configuration;
+using UniversalPresence.Diagnostics;
 using UniversalPresence.Infrastructure;
 
 namespace UniversalPresence.Discord;
@@ -135,6 +136,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
+                    PlayCountDiag.Log(_log, $"discord.discarded reason=clear-superseded");
                     _log.Debug("Clear discarded: a newer activity arrived before it was sent.");
                     return PublishOutcome.RetryableFailure;
                 }
@@ -190,6 +192,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                PlayCountDiag.Log(_log, $"discord.discarded reason=update-superseded priority={priority}");
                 _log.Debug("Update discarded: a newer one arrived before it was sent.");
                 return PublishOutcome.RetryableFailure;
             }
@@ -301,6 +304,9 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             {
                 return;
             }
+
+            PlayCountDiag.Log(_log,
+                $"discord.slot-wait priority={priority} waitMs={(int)Math.Ceiling(wait.TotalMilliseconds)}");
 
             await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
         }

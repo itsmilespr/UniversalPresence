@@ -189,6 +189,10 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         _engine.Updated += OnEngineUpdated;
 
+        // Tema de Windows: invalidar y regenerar el icono de bandeja al cambiar.
+        TrayIcons.RefreshTheme();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
         // Resultado de «volver a buscar portada»: sin este aviso el usuario no sabía si la
         // búsqueda había encontrado otra imagen o no había nada mejor.
         // Confirmación de «resincronizar ahora»: el aviso sale cuando Discord acepta la
@@ -975,6 +979,25 @@ public sealed class TrayApplicationContext : ApplicationContext
         return value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
     }
 
+    private void OnUserPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (_closing) return;
+        try
+        {
+            if (_dispatcher.IsHandleCreated)
+            {
+                _dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_closing) return;
+                    TrayIcons.RefreshTheme();
+                    TrayIcons.InvalidateCache();
+                    _notifyIcon.Icon = TrayIcons.Get(_visualState);
+                }));
+            }
+        }
+        catch (InvalidOperationException) { }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -985,6 +1008,7 @@ public sealed class TrayApplicationContext : ApplicationContext
             _cmdTimer?.Stop();
             _cmdTimer?.Dispose();
 
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _engine.Updated -= OnEngineUpdated;
             _engine.Dispose();
 

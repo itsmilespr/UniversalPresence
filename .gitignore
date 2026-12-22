@@ -6,6 +6,9 @@ obj/
 publish/
 publish_test/
 publish-installer/
+publish_backup_*/
+dist/
+dist-arm64/
 # Archivos auxiliares de revision/distribucion local (no forman parte del repo)
 PARA-CLAUDE.md
 UniversalPresence-para-Claude.zip
@@ -14,6 +17,8 @@ Abrir UniversalPresence (nueva version).bat
 *.user
 *.suo
 *.pdb
+*.dmp
+*.gcdump
 .devin/
 .freebuff/
 .cloud-attachments/
@@ -24,3 +29,7 @@ Abrir UniversalPresence (nueva version).bat
 android/local.properties
 android/.gradle/
 android/app/build/
+# Caché de Wrangler (cover-host)
+cover-host/.wrangler/
+# Configuración local de Wrangler (no forma parte del Worker publicado)
+cover-host/wrangler.jsonc

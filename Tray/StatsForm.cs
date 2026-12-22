@@ -15,6 +15,7 @@ public sealed class StatsForm : Form
     private readonly UiStrings _ui;
     private readonly ListeningHistoryService _history;
     private ThemePalette.Palette _palette;
+    private Icon? _applicationIcon;
 
     private readonly ComboBox _rangeBox = new()
     {
@@ -49,6 +50,23 @@ public sealed class StatsForm : Form
         Font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point),
     };
 
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            if (disposing)
+            {
+                var icon = _applicationIcon;
+                _applicationIcon = null;
+                try { icon?.Dispose(); } catch { }
+            }
+        }
+    }
+
     public StatsForm(AppOptions options)
     {
         _options = options;
@@ -69,7 +87,8 @@ public sealed class StatsForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = _palette.PageBg;
-        Icon = TrayIcons.Get(TrayVisualState.Playing);
+        _applicationIcon = TrayIcons.GetApplicationIcon();
+        Icon = _applicationIcon;
 
         _rangeBox.Items.Add(new RangeItem(_ui["StatsAllTime"], 0));
         _rangeBox.Items.Add(new RangeItem(_ui.T("StatsDays", 7), 7));

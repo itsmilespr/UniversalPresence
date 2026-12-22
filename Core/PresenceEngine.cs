@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using UniversalPresence.Configuration;
+using UniversalPresence.Diagnostics;
 using UniversalPresence.Discord;
 using UniversalPresence.Infrastructure;
 using UniversalPresence.Media;
@@ -74,10 +75,25 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
 
     private bool _disposed;
 
+    // Diagnóstico opcional del contador ×N (desactivado salvo variable de entorno).
+    private readonly bool _playCountDiag;
+
+    // Sustituye al servicio de Discord en las pruebas de publicación.
+    private readonly Func<DiscordActivity?, CancellationToken, PublishPriority, CancellationToken, Task<PublishOutcome>>? _publishOverride;
+
+    // Últimos valores registrados por el diagnóstico para no inundar el log en cada vuelta.
+    private string _diagLastFactoryTrackKey = "";
+    private int _diagLastFactoryPlayCount = -1;
+    private string? _diagLastTextKey;
+    private string? _diagLastKey;
+    private string _diagLastSkippedSignature = "";
+
     public PresenceEngine(AppOptions options, Log log)
     {
         _options = options;
         _log = log;
+        _playCountDiag = PlayCountDiag.IsEnabled;
+        _publishOverride = null;
         _monitor = new SmtcMonitor(options, log);
         _discord = new DiscordPresenceService(options, log);
         _factory = new ActivityFactory(options);
@@ -92,7 +108,44 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _externalAssets = new ExternalAssetsService(options, _discordTokens, log);
         _programIcons = new ProgramIconAssetService(options, _artworkUpload, log);
         _plugins = new PluginHost(options, log);
-        _history = new ListeningHistoryService(options.ListeningHistoryRetentionDays, options.ListeningHistoryMaxEntries);
+        _history = new ListeningHistoryService(
+            options.ListeningHistoryRetentionDays,
+            options.ListeningHistoryMaxEntries,
+            path: null,
+            log: log);
+    }
+
+    /// <summary>
+    /// Constructor para pruebas del conteo y del historial: inyecta un historial temporal y
+    /// no crea el monitor SMTC ni los servicios de red/caché del usuario. No debe usarse en
+    /// producción ni llamar a <see cref="Start"/> o <see cref="StopAsync"/> sobre esta instancia.
+    /// </summary>
+    internal PresenceEngine(
+        AppOptions options,
+        Log log,
+        ListeningHistoryService history,
+        bool? playCountDiag = null,
+        Func<DiscordActivity?, CancellationToken, PublishPriority, CancellationToken, Task<PublishOutcome>>? publisher = null)
+    {
+        _options = options;
+        _log = log;
+        _history = history;
+        _playCountDiag = playCountDiag ?? PlayCountDiag.IsEnabled;
+        _publishOverride = publisher;
+        _lastfm = new LastFmService(options, log);
+        _factory = new ActivityFactory(options);
+        _signal = new ChangeSignal();
+        _publishSignal = new ChangeSignal();
+        _cts = new CancellationTokenSource();
+        _monitor = null!;
+        _discord = null!;
+        _artworkLookup = null!;
+        _artistLookup = null!;
+        _artworkUpload = null!;
+        _discordTokens = null!;
+        _externalAssets = null!;
+        _programIcons = null!;
+        _plugins = null!;
     }
 
     /// <summary>Raised when the tray needs to repaint; fires on a worker thread.</summary>
@@ -219,15 +272,19 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         _log.Info("Settings applied: restarting the SMTC monitor and republishing the activity.");
     }
 
-    /// <summary>Identidad estable de una pista (sin el estado de reproducción).</summary>
-    private static string TrackKey(MediaSnapshot snapshot) =>
+    /// <summary>
+    /// Identidad estable de una pista (sin el estado de reproducción). El texto se normaliza
+    /// en mayúsculas/espacios y la duración no entra en la clave: un pequeño cambio de
+    /// duración del reproductor no debe crear una pista distinta. La duración se compara con
+    /// tolerancia en <see cref="SameTrackForCounting"/>.
+    /// </summary>
+    internal static string TrackKey(MediaSnapshot snapshot) =>
         string.Join(
             '|',
-            snapshot.AppUserModelId,
-            snapshot.Title,
-            snapshot.Artist,
-            snapshot.Album,
-            ((long)snapshot.Duration.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+            snapshot.AppUserModelId.ToLowerInvariant(),
+            NormalizeIdentityText(snapshot.Title),
+            NormalizeIdentityText(snapshot.Artist),
+            NormalizeIdentityText(snapshot.Album));
     /// <summary>
     /// Fuerza un reenvío inmediato de la actividad (menú de bandeja, <c>command.txt</c>).
     /// Útil cuando Discord se quedó con una portada o un título viejo tras reconectar.
@@ -432,6 +489,10 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                                     seekedCurrentTrack = true;
                                     forceRepublish = true;
                                     _desiredKey = null;
+                                    PlayCountDiag.Log(_log, _playCountDiag,
+                                        $"seek.detected aumid={snapshot.AppUserModelId} " +
+                                        $"pos={PlayCountDiag.Position(snapshot.Position)} " +
+                                        $"deltaMs={(int)seekDelta.TotalMilliseconds}");
                                     _log.Debug(
                                         $"Seek detectado en «{snapshot.Title}» " +
                                         $"({FormatPosition(snapshot.Position)}); timestamps reenviados al instante.");
@@ -483,9 +544,21 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     // una lectura momentánea en 0 no cuentan como otra reproducción.
                     UpdatePlayCount(_lastSnapshot, snapshot, seekedCurrentTrack);
 
-                    if (snapshot is not null && snapshot.IsActive)
+                    snapshot = ApplyPlayCount(snapshot, _playCount);
+
+                    var inputPlayCount = snapshot?.PlayCount ?? 0;
+                    var inputTrackKey = snapshot is null ? "" : TrackKey(snapshot);
+                    if (!string.Equals(inputTrackKey, _diagLastFactoryTrackKey, StringComparison.Ordinal)
+                        || inputPlayCount != _diagLastFactoryPlayCount)
                     {
-                        snapshot = snapshot with { PlayCount = _playCount <= 0 ? 1 : _playCount };
+                        _diagLastFactoryTrackKey = inputTrackKey;
+                        _diagLastFactoryPlayCount = inputPlayCount;
+                        PlayCountDiag.Log(_log, _playCountDiag,
+                            $"activity.input aumid={PlayCountDiag.SnapshotAumid(snapshot)} " +
+                            $"status={PlayCountDiag.SnapshotStatus(snapshot)} " +
+                            $"pos={PlayCountDiag.Position(snapshot?.Position)} " +
+                            $"dur={PlayCountDiag.Position(snapshot?.Duration)} " +
+                            $"playCount={inputPlayCount}");
                     }
 
                     if (!string.IsNullOrWhiteSpace(snapshot?.PublicArtworkUrl)
@@ -518,15 +591,25 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     }
 
                     // Parte visible de la actividad sin las imágenes (pista, textos y estado).
-                    var textKey = activity is null
-                        ? IdleKey
-                        : $"{snapshot!.ActivityKey}|{activity.Details}|{activity.State}";
+                    var textKey = ActivityTextKey(snapshot, activity);
 
                     // La portada y el icono forman parte de la clave: cuando su URL llega
                     // o se renueva es un cambio visible, no un simple ajuste de la barra.
-                    var key = activity is null
-                        ? IdleKey
-                        : $"{textKey}|{snapshot!.PublicArtworkUrl}|{snapshot.ProgramIconUrl}";
+                    var key = ActivityPublishKey(snapshot, activity);
+
+                    if (!string.Equals(textKey, _diagLastTextKey, StringComparison.Ordinal)
+                        || !string.Equals(key, _diagLastKey, StringComparison.Ordinal))
+                    {
+                        PlayCountDiag.Log(_log, _playCountDiag,
+                            $"activity.built hasActivity={activity is not null} " +
+                            $"status={PlayCountDiag.SnapshotStatus(snapshot)} " +
+                            $"playCount={inputPlayCount} " +
+                            $"counterInState={StateHasCounter(activity, inputPlayCount)} " +
+                            $"textKeyChanged={!string.Equals(textKey, _diagLastTextKey, StringComparison.Ordinal)} " +
+                            $"keyChanged={!string.Equals(key, _diagLastKey, StringComparison.Ordinal)}");
+                        _diagLastTextKey = textKey;
+                        _diagLastKey = key;
+                    }
 
                     // Portada o icono que llegan después de publicar la canción: es un cambio
                     // visible de la MISMA pista. Se agrupa con la ventana cosmética para que
@@ -568,7 +651,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         MaybeKickUploadQueue();
                     }
 
-                    RecordListening(snapshot, activity);
+                    RecordListening(snapshot);
 
                     var publishedAge = _publishedAtUnixMs == 0
                         ? TimeSpan.MaxValue
@@ -621,9 +704,7 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                         }
                     }
 
-                    var urgent = forceRepublish
-                        || driftResync
-                        || !string.Equals(key, _desiredKey, StringComparison.Ordinal);
+                    var urgent = NeedsPublish(key, forceRepublish, driftResync);
 
                     var shouldPublish = urgent
                         || pausedAnchorDue
@@ -632,6 +713,21 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
                     if (artworkStillPending)
                     {
                         shouldPublish = false;
+                    }
+
+                    if (!shouldPublish && activity is not null)
+                    {
+                        var skipReason = artworkStillPending ? "artwork-pending" : "unchanged-dedup";
+                        var signature = $"{key}|{inputPlayCount}|{skipReason}";
+                        if (!string.Equals(signature, _diagLastSkippedSignature, StringComparison.Ordinal))
+                        {
+                            _diagLastSkippedSignature = signature;
+                            PlayCountDiag.Log(_log, _playCountDiag,
+                                $"publish.skipped reason={skipReason} playCount={inputPlayCount} " +
+                                $"counterInState={StateHasCounter(activity, inputPlayCount)} " +
+                                $"keyEqualsDesired={string.Equals(key, _desiredKey, StringComparison.Ordinal)} " +
+                                $"keyEqualsPublished={string.Equals(key, _publishedKey, StringComparison.Ordinal)}");
+                        }
                     }
 
                     if (pausedAnchorDue)
@@ -714,7 +810,31 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         }
     }
 
-    private static bool SameMediaTrack(MediaSnapshot? a, MediaSnapshot? b)
+    internal static string ActivityTextKey(MediaSnapshot? snapshot, DiscordActivity? activity) =>
+        activity is null || snapshot is null
+            ? IdleKey
+            : $"{snapshot.ActivityKey}|{activity.Details}|{activity.State}";
+
+    /// <summary>Clave final de publicación, con portada e icono incluidos.</summary>
+    internal static string ActivityPublishKey(MediaSnapshot? snapshot, DiscordActivity? activity) =>
+        activity is null || snapshot is null
+            ? IdleKey
+            : $"{ActivityTextKey(snapshot, activity)}|{snapshot.PublicArtworkUrl}|{snapshot.ProgramIconUrl}";
+
+    /// <summary>True cuando la actividad debe encolarse: clave nueva o reenvío forzado.</summary>
+    internal bool NeedsPublish(string key, bool forceRepublish, bool driftResync) =>
+        forceRepublish || driftResync || !string.Equals(key, _desiredKey, StringComparison.Ordinal);
+
+    /// <summary>Describe si el estado de la actividad lleva el sufijo ×N (sin exponer su texto).</summary>
+    internal static bool StateHasCounter(DiscordActivity? activity, int playCount) =>
+        activity?.State is { } state
+        && playCount >= 2
+        && state.Contains($"×{playCount}", StringComparison.Ordinal);
+
+    /// <summary>Clave de la última actividad encolada o enviada (solo pruebas y diagnóstico).</summary>
+    internal string? DesiredKey => _desiredKey;
+
+    internal static bool SameMediaTrack(MediaSnapshot? a, MediaSnapshot? b)
     {
         if (a is null || b is null)
         {
@@ -722,9 +842,22 @@ public sealed partial class PresenceEngine : IAsyncDisposable, IDisposable
         }
 
         return string.Equals(a.AppUserModelId, b.AppUserModelId, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(a.Title, b.Title, StringComparison.Ordinal)
-            && string.Equals(a.Artist, b.Artist, StringComparison.Ordinal)
-            && string.Equals(a.Album, b.Album, StringComparison.Ordinal);
+            && MetadataFieldMatches(a.Title, b.Title)
+            && MetadataFieldMatches(a.Artist, b.Artist)
+            && MetadataFieldMatches(a.Album, b.Album);
+    }
+
+    /// <summary>
+    /// Compara un campo de metadatos sin distinguir mayúsculas ni espacios sobrantes. Si a
+    /// un lado le falta el dato (el reproductor aún lo está completando), se considera
+    /// compatible: completar el álbum o el artista no convierte la misma escucha en otra.
+    /// Dos valores distintos y no vacíos sí separan canciones.
+    /// </summary>
+    private static bool MetadataFieldMatches(string? left, string? right)
+    {
+        var a = NormalizeIdentityText(left);
+        var b = NormalizeIdentityText(right);
+        return a.Length == 0 || b.Length == 0 || string.Equals(a, b, StringComparison.Ordinal);
     }
 
     private static string FormatPosition(TimeSpan position) =>

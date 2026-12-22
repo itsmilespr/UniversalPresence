@@ -36,6 +36,7 @@ public sealed class SettingsForm : Form
     private readonly Font _navFont = new("Segoe UI", 9.75f, FontStyle.Regular, GraphicsUnit.Point);
     private readonly Font _navFontSelected = new("Segoe UI", 9.75f, FontStyle.Bold, GraphicsUnit.Point);
     private int _pageIndex;
+    private Icon? _applicationIcon;
 
     // --- Blacklist tab ----------------------------------------------------------
     private ListBox _ignoredList = null!;
@@ -178,7 +179,8 @@ public sealed class SettingsForm : Form
         ShowInTaskbar = true;
         AutoScaleMode = AutoScaleMode.Dpi;
         DoubleBuffered = true;
-        Icon = TrayIcons.Get(TrayVisualState.Playing);
+        _applicationIcon = TrayIcons.GetApplicationIcon();
+        Icon = _applicationIcon;
         ApplyScreenAwareSize();
 
         // ---- Navegación lateral ------------------------------------------------
@@ -365,6 +367,23 @@ public sealed class SettingsForm : Form
 
         RefreshIgnoredList();
         ApplyTheme();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            if (disposing)
+            {
+                var icon = _applicationIcon;
+                _applicationIcon = null;
+                try { icon?.Dispose(); } catch { }
+            }
+        }
     }
 
     /// <summary>

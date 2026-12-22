@@ -4,6 +4,40 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
 The full release history (including binaries and SHA-256) lives on the
 [GitHub Releases page](https://github.com/itsmilespr/UniversalPresence/releases).
 
+## [1.13.3] - 2026-12-21
+
+### Added
+- Indicador de repeticiones consecutivas en Discord (`×2`, `×3`…): la actividad incluye el
+  número de veces que ha sonado la pista, también cuando la repetición se confirma con un
+  envío nuevo de Rich Presence.
+- Diagnóstico técnico opcional del contador de reproducciones. Con
+  `UNIVERSAL_PRESENCE_PLAYCOUNT_DIAG=1` el registro muestra el recorrido de cada decisión
+  (transición, descarte, candidato, envío y resultado) sin títulos, artistas ni rutas. Está
+  desactivado por defecto.
+- Iconos nuevos de aplicación y de bandeja, con variante adaptada al tema claro/oscuro de
+  Windows y a alto contraste; se regeneran al cambiar la preferencia del sistema.
+
+### Fixed
+- El contador de reproducciones se quedaba en `×1` cuando el reproductor pasaba por
+  detenido al final de la pista y reiniciaba la posición a cero: esa lectura inactiva se
+  tomaba como referencia y el reinicio no se reconocía como repetición. Ahora la referencia
+  usa la última instantánea contada cuando la actual no está activa.
+- Las repeticiones confirmadas podían no llegar a publicarse pese a detectarse bien. La
+  pista repetida genera ahora una solicitud de publicación propia, conservando los campos
+  de la actividad y las protecciones contra arrastres manuales de la barra.
+- El historial de escucha perdía la entrada cuando la sesión sonaba sin título ni artista y
+  los metadatos llegaban después. La escucha se recupera dentro de los 30 s siguientes.
+- Pausar y reanudar la misma canción ya no registra una escucha duplicada aunque cambien
+  ligeramente la duración o los metadatos, y el registro no depende de que Discord publique
+  la actividad.
+- Un fallo al escribir el historial (disco lleno, archivo bloqueado) queda en el registro con
+  límite de frecuencia y sin datos personales, en lugar de silenciarse.
+
+### Changed
+- Web del proyecto y guía de desarrollo actualizadas, con los estilos y la animación de
+  RESONANCE en archivos propios (`docs/assets/resonance.css`, `docs/assets/resonance.js`).
+- El instalador declara la versión 1.13.3.
+
 ## [1.13.2] - 2026-12-09
 
 ### Added

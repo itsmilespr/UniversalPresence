@@ -19,12 +19,20 @@ public sealed class Log : IDisposable
     private readonly StreamWriter? _writer;
     private readonly bool _console;
     private readonly LogLevel _minLevel;
+    private readonly Action<string>? _sink;
 
-    private Log(LogLevel minLevel, bool console, StreamWriter? writer, string filePath, string directory)
+    private Log(
+        LogLevel minLevel,
+        bool console,
+        StreamWriter? writer,
+        string filePath,
+        string directory,
+        Action<string>? sink = null)
     {
         _minLevel = minLevel;
         _console = console;
         _writer = writer;
+        _sink = sink;
         FilePath = filePath;
         Directory = directory;
     }
@@ -75,6 +83,10 @@ public sealed class Log : IDisposable
             directory);
     }
 
+    /// <summary>Solo pruebas: registro en memoria que no escribe en el archivo del usuario.</summary>
+    internal static Log ForTesting(Action<string> sink) =>
+        new(LogLevel.Debug, console: false, writer: null, "", "", sink);
+
     public void Debug(string message) => Write(LogLevel.Debug, message);
 
     public void Info(string message) => Write(LogLevel.Info, message);
@@ -110,6 +122,18 @@ public sealed class Log : IDisposable
             catch
             {
                 // ignore transient IO failures
+            }
+
+            if (_sink is not null)
+            {
+                try
+                {
+                    _sink(line);
+                }
+                catch
+                {
+                    // un fallo del sumidero de pruebas no debe romper el registro
+                }
             }
         }
     }

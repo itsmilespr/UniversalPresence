@@ -15,6 +15,7 @@ public sealed class FirstRunForm : Form
     private UiStrings _strings;
 
     private ThemePalette.Palette _palette;
+    private Icon? _applicationIcon;
 
     private readonly Panel _header = new() { Dock = DockStyle.Top, Height = 76 };
     private readonly Label _title = new();
@@ -42,6 +43,23 @@ public sealed class FirstRunForm : Form
     private readonly CheckBox _overlay = new() { AutoSize = true };
     private readonly Button _startButton = new() { AutoSize = true };
 
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            if (disposing)
+            {
+                var icon = _applicationIcon;
+                _applicationIcon = null;
+                try { icon?.Dispose(); } catch { }
+            }
+        }
+    }
+
     public FirstRunForm(AppOptions options, bool discordRunning)
     {
         _options = options;
@@ -60,7 +78,8 @@ public sealed class FirstRunForm : Form
         DoubleBuffered = true;
         BackColor = _palette.PageBg;
         ForeColor = _palette.TextColor;
-        Icon = TrayIcons.Get(TrayVisualState.Playing);
+        _applicationIcon = TrayIcons.GetApplicationIcon();
+        Icon = _applicationIcon;
 
         foreach (var (code, name) in LanguageCatalog())
         {

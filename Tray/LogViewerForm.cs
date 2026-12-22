@@ -21,6 +21,7 @@ public sealed class LogViewerForm : Form
     private readonly Log _log;
     private readonly string _path;
     private ThemePalette.Palette _palette;
+    private Icon? _applicationIcon;
 
     private readonly ComboBox _levelBox = new()
     {
@@ -62,6 +63,23 @@ public sealed class LogViewerForm : Form
     private long _lastLength = -1;
     private DateTime _lastWrite = DateTime.MinValue;
 
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            if (disposing)
+            {
+                var icon = _applicationIcon;
+                _applicationIcon = null;
+                try { icon?.Dispose(); } catch { }
+            }
+        }
+    }
+
     public LogViewerForm(AppOptions options, Log log)
     {
         _options = options;
@@ -80,7 +98,8 @@ public sealed class LogViewerForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = _palette.PageBg;
-        Icon = TrayIcons.Get(TrayVisualState.Playing);
+        _applicationIcon = TrayIcons.GetApplicationIcon();
+        Icon = _applicationIcon;
 
         _levelBox.Items.Add(new LevelItem(_ui["LogAll"], null));
         _levelBox.Items.Add(new LevelItem("DEBUG", LogLevel.Debug));
